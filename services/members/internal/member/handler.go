@@ -1,0 +1,172 @@
+package member
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/agora-demo/agora/services/members/internal/httpx"
+)
+
+// Authenticator protège une route et place l'identifiant du membre dans le contexte.
+type Authenticator interface {
+	RequireMember(next http.HandlerFunc) http.HandlerFunc
+}
+
+// Recommender propose des événements à un membre (voir le paquet recommend).
+type Recommender interface {
+	Recommend(ctx context.Context, m Member, registered []string, upcoming []EventInfo) ([]Recommendation, string, error)
+}
+
+// Recommendation est un événement proposé, avec la raison affichée au membre.
+type Recommendation struct {
+	EventID string `json:"eventId"`
+	Reason  string `json:"reason"`
+}
+
+// Handler expose le service en HTTP.
+type Handler struct {
+	svc      *Service
+	auth     Authenticator
+	memberID func(context.Context) (string, bool)
+}
+
+// NewHandler crée le handler. memberID lit l'identifiant placé dans le contexte par auth.
+func NewHandler(svc *Service, auth Authenticator, memberID func(context.Context) (string, bool)) *Handler {
+	return &Handler{svc: svc, auth: auth, memberID: memberID}
+}
+
+// Register déclare les routes.
+func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /members", h.signUp)
+	mux.HandleFunc("POST /auth/login", h.login)
+	mux.HandleFunc("GET /events/{eventId}/seats", h.seats)
+
+	mux.HandleFunc("GET /me", h.auth.RequireMember(h.me))
+	mux.HandleFunc("GET /me/registrations", h.auth.RequireMember(h.listRegistrations))
+	mux.HandleFunc("POST /me/registrations", h.auth.RequireMember(h.register))
+	mux.HandleFunc("DELETE /me/registrations/{eventId}", h.auth.RequireMember(h.unregister))
+	mux.HandleFunc("GET /me/recommendations", h.auth.RequireMember(h.recommendations))
+}
+
+func (h *Handler) signUp(w http.ResponseWriter, r *http.Request) {
+	var in SignUpInput
+	if err := httpx.DecodeJSON(w, r, &in); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	session, err := h.svc.SignUp(r.Context(), in)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, session)
+}
+
+func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+	var in LoginInput
+	if err := httpx.DecodeJSON(w, r, &in); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	session, err := h.svc.Login(r.Context(), in)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, session)
+}
+
+func (h *Handler) seats(w http.ResponseWriter, r *http.Request) {
+	eventID := r.PathValue("eventId")
+	taken, err := h.svc.SeatsTaken(r.Context(), eventID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"eventId": eventID, "taken": taken})
+}
+
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
+	id, _ := h.memberID(r.Context())
+	m, err := h.svc.Get(r.Context(), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, m)
+}
+
+func (h *Handler) listRegistrations(w http.ResponseWriter, r *http.Request) {
+	id, _ := h.memberID(r.Context())
+	regs, err := h.svc.Registrations(r.Context(), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, regs)
+}
+
+func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		EventID string `json:"eventId"`
+	}
+	if err := httpx.DecodeJSON(w, r, &in); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	if in.EventID == "" {
+		httpx.WriteError(w, http.StatusBadRequest, "données invalides", map[string]string{"eventId": "obligatoire"})
+		return
+	}
+	id, _ := h.memberID(r.Context())
+	reg, err := h.svc.Register(r.Context(), id, in.EventID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, reg)
+}
+
+func (h *Handler) unregister(w http.ResponseWriter, r *http.Request) {
+	id, _ := h.memberID(r.Context())
+	if err := h.svc.Unregister(r.Context(), id, r.PathValue("eventId")); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) recommendations(w http.ResponseWriter, r *http.Request) {
+	id, _ := h.memberID(r.Context())
+	result, err := h.svc.Recommendations(r.Context(), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	var verr *ValidationError
+	switch {
+	case errors.As(err, &verr):
+		httpx.WriteError(w, http.StatusBadRequest, "données invalides", verr.Fields)
+	case errors.Is(err, ErrInvalidCredentials):
+		httpx.WriteError(w, http.StatusUnauthorized, err.Error(), nil)
+	case errors.Is(err, ErrEmailTaken):
+		httpx.WriteError(w, http.StatusConflict, err.Error(), map[string]string{"email": "déjà utilisée"})
+	case errors.Is(err, ErrEventPast), errors.Is(err, ErrEventFull), errors.Is(err, ErrAlreadyRegistered):
+		httpx.WriteError(w, http.StatusConflict, err.Error(), nil)
+	case errors.Is(err, ErrEventNotFound), errors.Is(err, ErrNotRegistered),
+		errors.Is(err, ErrNotFound), errors.Is(err, ErrInvalidID):
+		httpx.WriteError(w, http.StatusNotFound, err.Error(), nil)
+	case errors.Is(err, ErrEventsUnavailable):
+		slog.WarnContext(r.Context(), "service events indisponible", "err", err)
+		httpx.WriteError(w, http.StatusServiceUnavailable, ErrEventsUnavailable.Error(), nil)
+	default:
+		slog.ErrorContext(r.Context(), "erreur interne", "err", err, "path", r.URL.Path)
+		httpx.WriteError(w, http.StatusInternalServerError, "erreur interne", nil)
+	}
+}

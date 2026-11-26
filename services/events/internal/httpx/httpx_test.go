@@ -29,7 +29,7 @@ func TestDecodeJSON(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tt.body))
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(tt.body))
 			var p payload
 			err := DecodeJSON(httptest.NewRecorder(), r, &p)
 			if (err != nil) != tt.wantErr {
@@ -60,7 +60,7 @@ func TestRecover(t *testing.T) {
 	h := Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boum") }), Recover(log), Logger(log))
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("statut = %d, attendu 500", rec.Code)
 	}
@@ -72,7 +72,7 @@ func TestLoggerRecordsStatus(t *testing.T) {
 	h := Logger(log)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	}))
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/the", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/the", nil))
 	if !strings.Contains(buf.String(), "status=418") {
 		t.Errorf("le journal devrait contenir le statut 418 : %s", buf.String())
 	}
@@ -93,7 +93,7 @@ func TestRequireAPIKey(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodPost, "/", nil)
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
 			if tt.sent != "" {
 				r.Header.Set("X-Admin-Key", tt.sent)
 			}

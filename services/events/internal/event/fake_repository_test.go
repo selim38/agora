@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"sort"
 	"slices"
+	"sort"
 	"sync"
 )
 

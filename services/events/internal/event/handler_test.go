@@ -144,7 +144,7 @@ func TestHandlerListAndGet(t *testing.T) {
 
 	t.Run("liste vide renvoie [] et non null", func(t *testing.T) {
 		resp := doRequest(t, http.MethodGet, srv.URL+"/events?tag=inexistant", nil, false)
-		var raw json.RawMessage = decode[json.RawMessage](t, resp)
+		raw := decode[json.RawMessage](t, resp)
 		if string(bytes.TrimSpace(raw)) != "[]" {
 			t.Errorf("corps = %s, attendu []", raw)
 		}

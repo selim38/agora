@@ -72,7 +72,7 @@ func parseID(id string) (bson.ObjectID, error) {
 // EnsureIndexes crée les index utiles aux requêtes de liste. L'opération est idempotente.
 func (r *MongoRepository) EnsureIndexes(ctx context.Context) error {
 	_, err := r.coll.Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{Keys: bson.D{{Key: "startsAt", Value: 1}}},                       // tri et filtre « à venir »
+		{Keys: bson.D{{Key: "startsAt", Value: 1}}},                          // tri et filtre « à venir »
 		{Keys: bson.D{{Key: "tags", Value: 1}, {Key: "startsAt", Value: 1}}}, // filtre par tag, trié par date
 	})
 	if err != nil {

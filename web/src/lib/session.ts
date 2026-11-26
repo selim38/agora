@@ -33,8 +33,16 @@ export async function clearSession(): Promise<void> {
 
 /** Destination de redirection après connexion : seulement un chemin interne, jamais une autre origine. */
 export function safeNextPath(raw: FormDataEntryValue | string | null | undefined, fallback = "/mon-espace"): string {
-  if (typeof raw !== "string" || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) {
+  if (typeof raw !== "string" || !raw.startsWith("/")) return fallback;
+  // Les navigateurs ignorent tabulations et retours à la ligne dans une URL : « /\t/site.test » deviendrait
+  // « //site.test ». On résout donc le chemin comme le ferait le navigateur, puis on vérifie l'origine.
+  const base = "http://agora.invalid";
+  let url: URL;
+  try {
+    url = new URL(raw, base);
+  } catch {
     return fallback;
   }
-  return raw;
+  if (url.origin !== base) return fallback;
+  return `${url.pathname}${url.search}${url.hash}`;
 }

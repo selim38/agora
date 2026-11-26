@@ -28,14 +28,18 @@ status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$MEMBERS/me/registratio
   -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "{\"eventId\":\"$event_id\"}")
 { [ "$status" = 201 ] || [ "$status" = 409 ]; } && pass "inscription à un événement ($status)" || fail "inscription : statut $status"
 
-curl -fsS "$MEMBERS/me/recommendations" -H "Authorization: Bearer $token" | grep -q '"recommendations"' \
-  && pass "recommandations" || fail "recommandations"
+# On lit toute la réponse avant de chercher dedans : avec pipefail, « curl | grep -q » peut échouer
+# quand grep s'arrête avant la fin du flux (curl ne peut plus écrire et sort en erreur).
+recs=$(curl -fsS "$MEMBERS/me/recommendations" -H "Authorization: Bearer $token")
+grep -q '"recommendations"' <<<"$recs" && pass "recommandations" || fail "recommandations"
 
 status=$(curl -s -o /dev/null -w '%{http_code}' "$MEMBERS/me")
 [ "$status" = 401 ] && pass "route protégée sans jeton : 401" || fail "route protégée : statut $status"
 
 echo "Frontend"
-curl -fsS "$WEB/evenements" | grep -q "Agenda" && pass "page Agenda" || fail "page Agenda"
-curl -fsS "$WEB/evenements/$event_id" | grep -q "Retour à l" && pass "page événement" || fail "page événement"
+agenda=$(curl -fsS "$WEB/evenements")
+grep -q "Agenda" <<<"$agenda" && pass "page Agenda" || fail "page Agenda"
+detail=$(curl -fsS "$WEB/evenements/$event_id")
+grep -q "Retour à l" <<<"$detail" && pass "page événement" || fail "page événement"
 
 echo "Tout est vert."

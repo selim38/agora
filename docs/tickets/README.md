@@ -34,14 +34,20 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 
 | # | Ticket | Jalon | Statut |
 |---|---|---|---|
-| 001 | [Installer l'outillage](001-outillage.md) | J0 | À faire |
-| 002 | [Structurer le monorepo](002-monorepo.md) | J0 | À faire |
-| 003 | [Squelette du service events](003-events-squelette.md) | J1 | À faire |
-| 004 | [Repository MongoDB des événements](004-events-repository.md) | J1 | À faire |
-| 005 | [Logique métier et tests unitaires](005-events-service.md) | J1 | À faire |
-| 006 | [API REST des événements](006-events-api.md) | J1 | À faire |
-| 007 | [Tests d'intégration avec un vrai MongoDB](007-events-integration.md) | J1 | À faire |
-| 008 | [Données de démonstration](008-events-demo.md) | J1 | À faire |
-| 009 | [Page Next.js « Événements »](009-web-evenements.md) | J1 | À faire |
-
-Les tickets J2 à J4 seront écrits à la fin de J1, en tenant compte de ce qu'on aura appris.
+| 001 | [Installer l'outillage](001-outillage.md) | J0 | Terminé |
+| 002 | [Structurer le monorepo](002-monorepo.md) | J0 | Terminé |
+| 003 | [Squelette du service events](003-events-squelette.md) | J1 | Terminé |
+| 004 | [Repository MongoDB des événements](004-events-repository.md) | J1 | Terminé |
+| 005 | [Logique métier et tests unitaires](005-events-service.md) | J1 | Terminé |
+| 006 | [API REST des événements](006-events-api.md) | J1 | Terminé |
+| 007 | [Tests d'intégration avec un vrai MongoDB](007-events-integration.md) | J1 | Terminé |
+| 008 | [Données de démonstration](008-events-demo.md) | J1 | Terminé |
+| 009 | [Page Next.js « Événements »](009-web-evenements.md) | J1 | Terminé |
+| 010 | [Comptes et connexion](010-members-auth.md) | J2 | Terminé |
+| 011 | [Inscription à un événement](011-members-inscriptions.md) | J2 | Terminé |
+| 012 | [Pages Inscription, Connexion et Mon espace](012-web-compte.md) | J2 | Terminé |
+| 013 | [Docker Compose](013-docker-compose.md) | J3 | Terminé |
+| 014 | [CI GitHub Actions](014-ci.md) | J3 | Terminé |
+| 015 | [README et décisions techniques](015-readme-adr.md) | J3 | Terminé |
+| 016 | [Recommandations par l'API Claude](016-recommandations.md) | J4 | Terminé |
+| 017 | [Déploiement AWS](017-aws.md) | J4 | À faire |

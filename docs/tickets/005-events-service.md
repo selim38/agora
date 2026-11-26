@@ -1,7 +1,7 @@
 # 005 · Logique métier et tests unitaires
 
 - **Jalon** : J1
-- **Statut** : À faire
+- **Statut** : Terminé
 - **Dépend de** : 004
 
 ## Contexte

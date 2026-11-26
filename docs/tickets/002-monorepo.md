@@ -1,7 +1,7 @@
 # 002 · Structurer le monorepo
 
 - **Jalon** : J0
-- **Statut** : À faire
+- **Statut** : Terminé
 
 ## Contexte
 Un seul dépôt contient les deux services Go et le frontend. Chaque service reste **indépendant** :

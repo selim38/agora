@@ -1,7 +1,7 @@
 # 008 · Données de démonstration
 
 - **Jalon** : J1
-- **Statut** : À faire
+- **Statut** : Terminé
 - **Dépend de** : 006
 
 ## Contexte

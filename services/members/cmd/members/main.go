@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -25,6 +26,11 @@ import (
 )
 
 func main() {
+	// « events healthcheck » : utilisé par Docker, car l'image distroless ne contient ni curl ni shell.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck())
+	}
+
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "members")
 	slog.SetDefault(logger)
 	if err := run(logger); err != nil {
@@ -122,4 +128,31 @@ func newRecommender(cfg config.Config, logger *slog.Logger) member.Recommender {
 	}
 	logger.Info("recommandations par l'API Claude", "model", cfg.AnthropicModel)
 	return recommend.NewClaude(cfg.AnthropicKey, cfg.AnthropicModel, recommend.Local{}, logger)
+}
+
+// healthcheck interroge /healthz sur le port local et renvoie le code de sortie attendu par Docker.
+func healthcheck() int {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8082"
+	}
+	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	// Hôte fixe (127.0.0.1) et port numérique validé : aucune requête vers une adresse choisie de l'extérieur.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+port+"/healthz", nil) //nolint:gosec // voir ci-dessus
+	if err != nil {
+		return 1
+	}
+	resp, err := http.DefaultClient.Do(req) //nolint:gosec // voir ci-dessus
+	if err != nil {
+		return 1
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }

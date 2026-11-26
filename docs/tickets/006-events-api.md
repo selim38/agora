@@ -1,7 +1,7 @@
 # 006 · API REST des événements
 
 - **Jalon** : J1
-- **Statut** : À faire
+- **Statut** : Terminé
 - **Dépend de** : 005
 
 ## Contrat d'API
@@ -21,7 +21,8 @@ Format d'erreur unique : `{"error": "message", "fields": {"title": "obligatoire"
 - Limiter la taille du corps (`http.MaxBytesReader`) et refuser les champs inconnus
   (`decoder.DisallowUnknownFields()`).
 - Middleware de log (méthode, route, statut, durée) et de récupération de panique.
-- CORS limité à l'origine du frontend (`http://localhost:3000` en local, via variable d'env).
+- ~~CORS limité à l'origine du frontend~~ : abandonné, le navigateur n'appelle jamais les services Go directement (voir [ADR 003](../adr/003-nextjs-bff.md)).
+- Écriture (POST, PUT, DELETE) protégée par l'en-tête `X-Admin-Key`.
 - Tests des handlers avec `net/http/httptest` et le faux repository.
 
 ## Critères d'acceptation

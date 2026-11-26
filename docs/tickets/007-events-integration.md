@@ -1,7 +1,7 @@
 # 007 · Tests d'intégration avec un vrai MongoDB
 
 - **Jalon** : J1
-- **Statut** : À faire
+- **Statut** : Terminé
 - **Dépend de** : 004
 
 ## Contexte

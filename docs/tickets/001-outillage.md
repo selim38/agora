@@ -1,7 +1,7 @@
 # 001 · Installer l'outillage
 
 - **Jalon** : J0
-- **Statut** : À faire
+- **Statut** : Terminé
 
 ## Contexte
 Go n'est pas installé sur la machine. Node 24 et Docker le sont déjà.

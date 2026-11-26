@@ -1,7 +1,7 @@
 # 003 · Squelette du service events
 
 - **Jalon** : J1
-- **Statut** : À faire
+- **Statut** : Terminé
 - **Dépend de** : 002
 
 ## Contexte

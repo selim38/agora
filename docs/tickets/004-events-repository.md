@@ -1,7 +1,7 @@
 # 004 · Repository MongoDB des événements
 
 - **Jalon** : J1
-- **Statut** : À faire
+- **Statut** : Terminé
 - **Dépend de** : 003
 
 ## Contexte

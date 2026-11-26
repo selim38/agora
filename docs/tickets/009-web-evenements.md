@@ -1,7 +1,7 @@
 # 009 · Page Next.js « Événements »
 
 - **Jalon** : J1
-- **Statut** : À faire
+- **Statut** : Terminé
 - **Dépend de** : 006, 008
 
 ## Contexte

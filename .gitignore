@@ -1,0 +1,16 @@
+# Système
+.DS_Store
+
+# Go
+/services/*/bin/
+*.test
+*.out
+coverage.*
+
+# Node / Next.js (le détail est dans web/.gitignore)
+node_modules/
+
+# Secrets : seuls les modèles .env.example sont versionnés
+.env
+.env.*
+!.env.example

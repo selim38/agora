@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { RegistrationPanel, RegistrationPanelSkeleton } from "@/components/registration-panel";
 import { TagList } from "@/components/tag-list";
 import { getEvent } from "@/lib/events";
 import { formatFullDate, formatTimeRange, pluralize } from "@/lib/format";
@@ -53,6 +54,11 @@ async function EventDetail({ params }: { params: PageProps<"/evenements/[id]">["
             <dd className="mt-0.5 font-medium">{pluralize(event.capacity, "place")}</dd>
           </div>
         </dl>
+        <div className="mt-5">
+          <Suspense fallback={<RegistrationPanelSkeleton />}>
+            <RegistrationPanel event={event} />
+          </Suspense>
+        </div>
       </aside>
     </article>
   );

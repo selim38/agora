@@ -1,0 +1,78 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
+import { login, registerToEvent, signUp, unregisterFromEvent } from "@/lib/members";
+import { clearSession, getToken, safeNextPath, setSession } from "@/lib/session";
+
+// Server Actions : exécutées sur le serveur Next.js, appelées par les formulaires.
+// Les erreurs attendues sont renvoyées comme valeurs (affichées par useActionState), pas levées.
+
+export type FormState = {
+  error?: string;
+  fields?: Record<string, string>;
+  values?: Record<string, string>;
+};
+
+const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
+
+export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const email = text(formData, "email");
+  const res = await login(email, String(formData.get("password") ?? ""));
+  if (!res.ok) {
+    return { error: res.error, values: { email } };
+  }
+  await setSession(res.data.token, res.data.expiresAt);
+  redirect(safeNextPath(formData.get("next")));
+}
+
+export async function signUpAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const values = {
+    email: text(formData, "email"),
+    firstName: text(formData, "firstName"),
+    lastName: text(formData, "lastName"),
+    company: text(formData, "company"),
+  };
+  const res = await signUp({
+    ...values,
+    password: String(formData.get("password") ?? ""),
+    interests: formData.getAll("interests").map(String),
+  });
+  if (!res.ok) {
+    return { error: res.error === "données invalides" ? "Vérifiez les champs signalés." : res.error, fields: res.fields, values };
+  }
+  await setSession(res.data.token, res.data.expiresAt);
+  redirect("/mon-espace");
+}
+
+export async function logoutAction(): Promise<void> {
+  await clearSession();
+  redirect("/");
+}
+
+export type RegistrationState = { error?: string };
+
+/** Inscription ou désinscription, selon le champ « intent » du formulaire. */
+export async function registrationAction(_prev: RegistrationState, formData: FormData): Promise<RegistrationState> {
+  const eventId = text(formData, "eventId");
+  const token = await getToken();
+  if (!token) {
+    redirect(`/connexion?next=${encodeURIComponent(`/evenements/${eventId}`)}`);
+  }
+
+  const res =
+    formData.get("intent") === "unregister"
+      ? await unregisterFromEvent(token, eventId)
+      : await registerToEvent(token, eventId);
+
+  if (!res.ok) {
+    if (res.status === 401) {
+      await clearSession();
+      redirect(`/connexion?next=${encodeURIComponent(`/evenements/${eventId}`)}`);
+    }
+    return { error: res.error };
+  }
+  // Les pages sont rendues à la requête : refresh() renvoie la page à jour dans la même réponse.
+  refresh();
+  return {};
+}

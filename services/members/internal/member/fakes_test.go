@@ -1,0 +1,199 @@
+package member
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"sync"
+	"time"
+)
+
+// fakeRepository : stockage en mémoire qui reproduit les règles du vrai repository
+// (e-mail unique, inscription unique, compteur de places borné).
+type fakeRepository struct {
+	mu            sync.Mutex
+	members       map[string]Credentials // clé : identifiant
+	registrations []Registration
+	seats         map[string]int
+	nextID        int
+	err           error // panne simulée
+}
+
+func newFakeRepository() *fakeRepository {
+	return &fakeRepository{members: map[string]Credentials{}, seats: map[string]int{}}
+}
+
+func (f *fakeRepository) CreateMember(_ context.Context, c Credentials) (Member, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return Member{}, f.err
+	}
+	for _, existing := range f.members {
+		if existing.Member.Email == c.Member.Email {
+			return Member{}, ErrEmailTaken
+		}
+	}
+	f.nextID++
+	c.Member.ID = fmt.Sprintf("%024x", f.nextID)
+	f.members[c.Member.ID] = c
+	return c.Member, nil
+}
+
+func (f *fakeRepository) GetCredentialsByEmail(_ context.Context, email string) (Credentials, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return Credentials{}, f.err
+	}
+	for _, c := range f.members {
+		if c.Member.Email == email {
+			return c, nil
+		}
+	}
+	return Credentials{}, ErrNotFound
+}
+
+func (f *fakeRepository) GetMember(_ context.Context, id string) (Member, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return Member{}, f.err
+	}
+	c, ok := f.members[id]
+	if !ok {
+		return Member{}, ErrNotFound
+	}
+	return c.Member, nil
+}
+
+func (f *fakeRepository) AddRegistration(_ context.Context, r Registration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	for _, existing := range f.registrations {
+		if existing.MemberID == r.MemberID && existing.EventID == r.EventID {
+			return ErrAlreadyRegistered
+		}
+	}
+	f.registrations = append(f.registrations, r)
+	return nil
+}
+
+func (f *fakeRepository) RemoveRegistration(_ context.Context, memberID, eventID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	i := slices.IndexFunc(f.registrations, func(r Registration) bool {
+		return r.MemberID == memberID && r.EventID == eventID
+	})
+	if i < 0 {
+		return ErrNotRegistered
+	}
+	f.registrations = slices.Delete(f.registrations, i, i+1)
+	return nil
+}
+
+func (f *fakeRepository) ListRegistrations(_ context.Context, memberID string) ([]Registration, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := []Registration{}
+	for _, r := range f.registrations {
+		if r.MemberID == memberID {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RegisteredAt.After(out[j].RegisteredAt) })
+	return out, nil
+}
+
+func (f *fakeRepository) ReserveSeat(_ context.Context, eventID string, capacity int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	if f.seats[eventID] >= capacity {
+		return ErrEventFull
+	}
+	f.seats[eventID]++
+	return nil
+}
+
+func (f *fakeRepository) ReleaseSeat(_ context.Context, eventID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.seats[eventID] > 0 {
+		f.seats[eventID]--
+	}
+	return nil
+}
+
+func (f *fakeRepository) SeatsTaken(_ context.Context, eventID string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.seats[eventID], f.err
+}
+
+// fakeEvents simule le service events.
+type fakeEvents struct {
+	events map[string]EventInfo
+	err    error
+}
+
+func (f *fakeEvents) GetEvent(_ context.Context, id string) (EventInfo, error) {
+	if f.err != nil {
+		return EventInfo{}, f.err
+	}
+	ev, ok := f.events[id]
+	if !ok {
+		return EventInfo{}, ErrEventNotFound
+	}
+	return ev, nil
+}
+
+func (f *fakeEvents) ListUpcoming(context.Context) ([]EventInfo, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := make([]EventInfo, 0, len(f.events))
+	for _, ev := range f.events {
+		out = append(out, ev)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].StartsAt.Before(out[j].StartsAt) })
+	return out, nil
+}
+
+// fakeTokens émet des jetons lisibles, sans cryptographie : le vrai émetteur est testé dans le paquet auth.
+type fakeTokens struct{ err error }
+
+func (f fakeTokens) Issue(memberID string) (string, time.Time, error) {
+	if f.err != nil {
+		return "", time.Time{}, f.err
+	}
+	return "jeton-" + memberID, fixedNow.Add(24 * time.Hour), nil
+}
+
+// fakeRecommender renvoie une réponse préparée.
+type fakeRecommender struct {
+	recs   []Recommendation
+	source string
+	err    error
+	got    []EventInfo // candidats reçus, pour vérification
+}
+
+func (f *fakeRecommender) Recommend(_ context.Context, _ Member, _ []string, upcoming []EventInfo) ([]Recommendation, string, error) {
+	f.got = upcoming
+	return f.recs, f.source, f.err
+}
+
+var errDatabaseDown = errors.New("base de données en panne")

@@ -1,0 +1,102 @@
+import "server-only";
+import { getToken } from "./session";
+
+// Accès au service Go « members », uniquement côté serveur.
+
+export type Member = {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  company: string;
+  interests: string[];
+  createdAt: string;
+};
+
+export type Session = { token: string; expiresAt: string; member: Member };
+export type Registration = { memberId: string; eventId: string; registeredAt: string };
+export type Recommendations = {
+  source: "claude" | "local";
+  recommendations: { eventId: string; reason: string }[];
+};
+
+/** Résultat d'un appel qui peut échouer de façon attendue (validation, conflit…). */
+export type Result<T> =
+  | { ok: true; data: T }
+  | { ok: false; status: number; error: string; fields?: Record<string, string> };
+
+const MEMBERS_API_URL = process.env.MEMBERS_API_URL ?? "http://localhost:8082";
+
+async function call<T>(
+  method: string,
+  path: string,
+  options: { token?: string; body?: unknown; timeoutMs?: number } = {},
+): Promise<Result<T>> {
+  let res: Response;
+  try {
+    res = await fetch(`${MEMBERS_API_URL}${path}`, {
+      method,
+      headers: {
+        Accept: "application/json",
+        ...(options.body !== undefined && { "Content-Type": "application/json" }),
+        ...(options.token && { Authorization: `Bearer ${options.token}` }),
+      },
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: AbortSignal.timeout(options.timeoutMs ?? 5000),
+    });
+  } catch {
+    return { ok: false, status: 503, error: "Le service des membres ne répond pas. Réessayez dans un instant." };
+  }
+
+  if (res.status === 204) return { ok: true, data: undefined as T };
+  const payload = await res.json().catch(() => null);
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      error: payload?.error ?? "Une erreur est survenue.",
+      fields: payload?.fields,
+    };
+  }
+  return { ok: true, data: payload as T };
+}
+
+export type SignUpInput = {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  company: string;
+  interests: string[];
+};
+
+export const signUp = (input: SignUpInput) => call<Session>("POST", "/members", { body: input });
+
+export const login = (email: string, password: string) =>
+  call<Session>("POST", "/auth/login", { body: { email, password } });
+
+/** Le membre connecté, ou null (pas de cookie, jeton expiré, service indisponible). */
+export async function getCurrentMember(): Promise<{ member: Member; token: string } | null> {
+  const token = await getToken();
+  if (!token) return null;
+  const res = await call<Member>("GET", "/me", { token });
+  return res.ok ? { member: res.data, token } : null;
+}
+
+export const getRegistrations = (token: string) => call<Registration[]>("GET", "/me/registrations", { token });
+
+export const registerToEvent = (token: string, eventId: string) =>
+  call<Registration>("POST", "/me/registrations", { token, body: { eventId } });
+
+export const unregisterFromEvent = (token: string, eventId: string) =>
+  call<void>("DELETE", `/me/registrations/${encodeURIComponent(eventId)}`, { token });
+
+/** Les recommandations peuvent passer par un LLM : délai plus long. */
+export const getRecommendations = (token: string) =>
+  call<Recommendations>("GET", "/me/recommendations", { token, timeoutMs: 25000 });
+
+/** Places prises, ou null si le service ne répond pas (la page reste affichable). */
+export async function getSeatsTaken(eventId: string): Promise<number | null> {
+  const res = await call<{ taken: number }>("GET", `/events/${encodeURIComponent(eventId)}/seats`);
+  return res.ok ? res.data.taken : null;
+}

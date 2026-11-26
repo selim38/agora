@@ -1,0 +1,24 @@
+version: "2"
+
+linters:
+  enable:
+    - bodyclose   # corps de réponse HTTP toujours fermé
+    - errorlint   # comparaison d'erreurs avec errors.Is / errors.As
+    - gocritic    # erreurs de style et pièges courants
+    - gosec       # failles de sécurité classiques
+    - noctx       # requêtes HTTP sans context.Context
+    - unconvert   # conversions inutiles
+  exclusions:
+    rules:
+      # Dans les tests, les corps de réponse sont fermés par t.Cleanup, ce que bodyclose ne voit pas.
+      - path: _test\.go
+        linters: [bodyclose]
+      # Les tests contiennent des mots de passe et jetons factices, pas de vrais secrets.
+      - path: _test\.go
+        text: G101
+        linters: [gosec]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

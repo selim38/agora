@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Fraunces, Geist } from "next/font/google";
 import Link from "next/link";
+import { Suspense } from "react";
+import { AccountNav } from "@/components/account-nav";
 import "./globals.css";
 
 const geist = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -31,6 +33,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/evenements" className="hover:text-accent">
                 Agenda
               </Link>
+              {/* Lit le cookie de session : rendu à la requête, derrière Suspense, sans bloquer le reste de la page. */}
+              <Suspense fallback={null}>
+                <AccountNav />
+              </Suspense>
             </nav>
           </div>
         </header>

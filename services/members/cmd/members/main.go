@@ -1,0 +1,125 @@
+// Commande members : démarre l'API des membres (comptes, connexion, inscriptions, recommandations).
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/agora-demo/agora/services/members/internal/auth"
+	"github.com/agora-demo/agora/services/members/internal/config"
+	"github.com/agora-demo/agora/services/members/internal/eventsclient"
+	"github.com/agora-demo/agora/services/members/internal/httpx"
+	"github.com/agora-demo/agora/services/members/internal/member"
+	"github.com/agora-demo/agora/services/members/internal/recommend"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "members")
+	slog.SetDefault(logger)
+	if err := run(logger); err != nil {
+		logger.Error("arrêt sur erreur", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	client, err := mongo.Connect(options.Client().ApplyURI(cfg.MongoURI))
+	if err != nil {
+		return fmt.Errorf("connexion MongoDB : %w", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := client.Disconnect(ctx); err != nil {
+			logger.Error("déconnexion MongoDB", "err", err)
+		}
+	}()
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := client.Ping(pingCtx, nil); err != nil {
+		return fmt.Errorf("MongoDB injoignable : %w", err)
+	}
+
+	repo := member.NewMongoRepository(client.Database(cfg.MongoDB))
+	if err := repo.EnsureIndexes(ctx); err != nil {
+		return err
+	}
+
+	tokens := auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL, time.Now)
+	svc := member.NewService(repo, eventsclient.New(cfg.EventsAPIURL), tokens, time.Now, bcrypt.DefaultCost).
+		WithRecommender(newRecommender(cfg, logger))
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if err := client.Ping(r.Context(), nil); err != nil {
+			httpx.WriteError(w, http.StatusServiceUnavailable, "base de données injoignable", nil)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	})
+	member.NewHandler(svc, tokens, auth.MemberID).Register(mux)
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           httpx.Chain(mux, httpx.Recover(logger), httpx.Logger(logger)),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second, // les recommandations par LLM peuvent prendre quelques secondes
+		IdleTimeout:       60 * time.Second,
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		logger.Info("service démarré", "port", cfg.Port, "events_api", cfg.EventsAPIURL)
+		serveErr <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+	}
+
+	logger.Info("arrêt demandé, fin des requêtes en cours")
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelShutdown()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("arrêt du serveur : %w", err)
+	}
+	logger.Info("service arrêté")
+	return nil
+}
+
+func newRecommender(cfg config.Config, logger *slog.Logger) member.Recommender {
+	if cfg.AnthropicKey == "" {
+		logger.Info("ANTHROPIC_API_KEY absente : recommandations par l'algorithme local")
+		return recommend.Local{}
+	}
+	logger.Info("recommandations par l'API Claude", "model", cfg.AnthropicModel)
+	return recommend.NewClaude(cfg.AnthropicKey, cfg.AnthropicModel, recommend.Local{}, logger)
+}

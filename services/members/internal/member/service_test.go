@@ -1,0 +1,306 @@
+package member
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+var fixedNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+type testEnv struct {
+	svc    *Service
+	repo   *fakeRepository
+	events *fakeEvents
+}
+
+func newTestEnv() testEnv {
+	repo := newFakeRepository()
+	events := &fakeEvents{events: map[string]EventInfo{
+		"atelier": {ID: "atelier", Title: "Atelier IA", StartsAt: fixedNow.Add(48 * time.Hour), Capacity: 2, Tags: []string{"ia"}},
+		"passe":   {ID: "passe", Title: "Conférence passée", StartsAt: fixedNow.Add(-time.Hour), Capacity: 50},
+	}}
+	// bcrypt.MinCost : les tests restent rapides ; la production utilise bcrypt.DefaultCost.
+	svc := NewService(repo, events, fakeTokens{}, func() time.Time { return fixedNow }, bcrypt.MinCost)
+	return testEnv{svc: svc, repo: repo, events: events}
+}
+
+func validSignUp() SignUpInput {
+	return SignUpInput{
+		Email: "Camille.Martin@Exemple.test ", Password: "un-mot-de-passe-solide",
+		FirstName: "Camille", LastName: "Martin", Company: "Atelier Nord",
+		Interests: []string{"Finance", "finance", " IA "},
+	}
+}
+
+func TestSignUpValidation(t *testing.T) {
+	tests := []struct {
+		name      string
+		mutate    func(*SignUpInput)
+		wantField string
+	}{
+		{name: "entrée valide", mutate: func(*SignUpInput) {}},
+		{name: "e-mail vide", mutate: func(in *SignUpInput) { in.Email = "" }, wantField: "email"},
+		{name: "e-mail invalide", mutate: func(in *SignUpInput) { in.Email = "pas-un-email" }, wantField: "email"},
+		{name: "e-mail avec nom affiché", mutate: func(in *SignUpInput) { in.Email = "Camille <c@exemple.test>" }, wantField: "email"},
+		{name: "mot de passe trop court", mutate: func(in *SignUpInput) { in.Password = "court" }, wantField: "password"},
+		{name: "mot de passe au-delà de 72 octets", mutate: func(in *SignUpInput) { in.Password = strings.Repeat("é", 40) }, wantField: "password"},
+		{name: "prénom vide", mutate: func(in *SignUpInput) { in.FirstName = " " }, wantField: "firstName"},
+		{name: "nom trop long", mutate: func(in *SignUpInput) { in.LastName = strings.Repeat("a", 81) }, wantField: "lastName"},
+		{name: "entreprise trop longue", mutate: func(in *SignUpInput) { in.Company = strings.Repeat("a", 81) }, wantField: "company"},
+		{name: "entreprise facultative", mutate: func(in *SignUpInput) { in.Company = "" }},
+		{name: "trop d'intérêts", mutate: func(in *SignUpInput) {
+			in.Interests = []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}
+		}, wantField: "interests"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv()
+			in := validSignUp()
+			tt.mutate(&in)
+			_, err := env.svc.SignUp(context.Background(), in)
+			if tt.wantField == "" {
+				if err != nil {
+					t.Fatalf("erreur inattendue : %v", err)
+				}
+				return
+			}
+			var verr *ValidationError
+			if !errors.As(err, &verr) {
+				t.Fatalf("erreur = %v, ValidationError attendue", err)
+			}
+			if _, ok := verr.Fields[tt.wantField]; !ok {
+				t.Errorf("champ %q absent : %v", tt.wantField, verr.Fields)
+			}
+		})
+	}
+}
+
+func TestSignUp(t *testing.T) {
+	env := newTestEnv()
+	ctx := context.Background()
+
+	session, err := env.svc.SignUp(ctx, validSignUp())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := session.Member
+	if m.Email != "camille.martin@exemple.test" {
+		t.Errorf("e-mail non normalisé : %q", m.Email)
+	}
+	if !slices.Equal(m.Interests, []string{"finance", "ia"}) {
+		t.Errorf("intérêts = %v", m.Interests)
+	}
+	if session.Token != "jeton-"+m.ID || !m.CreatedAt.Equal(fixedNow) {
+		t.Errorf("session inattendue : %+v", session)
+	}
+
+	stored := env.repo.members[m.ID]
+	if string(stored.PasswordHash) == validSignUp().Password {
+		t.Fatal("le mot de passe ne doit jamais être stocké en clair")
+	}
+	if bcrypt.CompareHashAndPassword(stored.PasswordHash, []byte(validSignUp().Password)) != nil {
+		t.Error("le hash stocké ne correspond pas au mot de passe")
+	}
+
+	if _, err := env.svc.SignUp(ctx, validSignUp()); !errors.Is(err, ErrEmailTaken) {
+		t.Errorf("second compte avec le même e-mail : erreur = %v, ErrEmailTaken attendue", err)
+	}
+}
+
+func TestSignUpTokenError(t *testing.T) {
+	env := newTestEnv()
+	env.svc.tokens = fakeTokens{err: errors.New("signature impossible")}
+	if _, err := env.svc.SignUp(context.Background(), validSignUp()); err == nil {
+		t.Error("une erreur d'émission de jeton doit remonter")
+	}
+}
+
+func TestLogin(t *testing.T) {
+	env := newTestEnv()
+	ctx := context.Background()
+	if _, err := env.svc.SignUp(ctx, validSignUp()); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name     string
+		email    string
+		password string
+		wantErr  error
+	}{
+		{name: "identifiants corrects, e-mail en majuscules", email: " CAMILLE.MARTIN@exemple.test", password: "un-mot-de-passe-solide"},
+		{name: "mauvais mot de passe", email: "camille.martin@exemple.test", password: "mauvais-mot-de-passe", wantErr: ErrInvalidCredentials},
+		{name: "e-mail inconnu : même erreur", email: "inconnu@exemple.test", password: "un-mot-de-passe-solide", wantErr: ErrInvalidCredentials},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session, err := env.svc.Login(ctx, LoginInput{Email: tt.email, Password: tt.password})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("erreur = %v, attendu %v", err, tt.wantErr)
+			}
+			if tt.wantErr == nil && session.Member.FirstName != "Camille" {
+				t.Errorf("session inattendue : %+v", session)
+			}
+		})
+	}
+
+	t.Run("panne de la base", func(t *testing.T) {
+		env.repo.err = errDatabaseDown
+		defer func() { env.repo.err = nil }()
+		if _, err := env.svc.Login(ctx, LoginInput{Email: "camille.martin@exemple.test", Password: "x"}); !errors.Is(err, errDatabaseDown) {
+			t.Errorf("erreur = %v", err)
+		}
+	})
+}
+
+func TestRegister(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("inscription puis doublon", func(t *testing.T) {
+		env := newTestEnv()
+		reg, err := env.svc.Register(ctx, "m1", "atelier")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reg.EventID != "atelier" || !reg.RegisteredAt.Equal(fixedNow) {
+			t.Errorf("inscription inattendue : %+v", reg)
+		}
+		if _, err := env.svc.Register(ctx, "m1", "atelier"); !errors.Is(err, ErrAlreadyRegistered) {
+			t.Errorf("erreur = %v, ErrAlreadyRegistered attendue", err)
+		}
+		if taken, _ := env.svc.SeatsTaken(ctx, "atelier"); taken != 1 {
+			t.Errorf("le doublon ne doit pas prendre de place : %d places prises", taken)
+		}
+	})
+
+	t.Run("événement complet : l'inscription est annulée", func(t *testing.T) {
+		env := newTestEnv() // capacité 2
+		for _, m := range []string{"m1", "m2"} {
+			if _, err := env.svc.Register(ctx, m, "atelier"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := env.svc.Register(ctx, "m3", "atelier"); !errors.Is(err, ErrEventFull) {
+			t.Fatalf("erreur = %v, ErrEventFull attendue", err)
+		}
+		regs, _ := env.svc.Registrations(ctx, "m3")
+		if len(regs) != 0 {
+			t.Errorf("l'inscription refusée doit être annulée, trouvée : %+v", regs)
+		}
+	})
+
+	t.Run("événement introuvable ou passé", func(t *testing.T) {
+		env := newTestEnv()
+		if _, err := env.svc.Register(ctx, "m1", "inconnu"); !errors.Is(err, ErrEventNotFound) {
+			t.Errorf("erreur = %v, ErrEventNotFound attendue", err)
+		}
+		if _, err := env.svc.Register(ctx, "m1", "passe"); !errors.Is(err, ErrEventPast) {
+			t.Errorf("erreur = %v, ErrEventPast attendue", err)
+		}
+	})
+
+	t.Run("service events indisponible", func(t *testing.T) {
+		env := newTestEnv()
+		env.events.err = ErrEventsUnavailable
+		if _, err := env.svc.Register(ctx, "m1", "atelier"); !errors.Is(err, ErrEventsUnavailable) {
+			t.Errorf("erreur = %v", err)
+		}
+	})
+}
+
+func TestUnregister(t *testing.T) {
+	env := newTestEnv()
+	ctx := context.Background()
+	if _, err := env.svc.Register(ctx, "m1", "atelier"); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.svc.Unregister(ctx, "m1", "atelier"); err != nil {
+		t.Fatal(err)
+	}
+	if taken, _ := env.svc.SeatsTaken(ctx, "atelier"); taken != 0 {
+		t.Errorf("la place doit être libérée : %d", taken)
+	}
+	if err := env.svc.Unregister(ctx, "m1", "atelier"); !errors.Is(err, ErrNotRegistered) {
+		t.Errorf("erreur = %v, ErrNotRegistered attendue", err)
+	}
+}
+
+func TestRecommendations(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv()
+	env.events.events = map[string]EventInfo{
+		"a": {ID: "a", StartsAt: fixedNow.Add(24 * time.Hour), Capacity: 10},
+		"b": {ID: "b", StartsAt: fixedNow.Add(48 * time.Hour), Capacity: 10},
+		"c": {ID: "c", StartsAt: fixedNow.Add(72 * time.Hour), Capacity: 10},
+	}
+	session, err := env.svc.SignUp(ctx, validSignUp())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := session.Member.ID
+	if _, err := env.svc.Register(ctx, id, "a"); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("sans moteur : liste vide", func(t *testing.T) {
+		res, err := env.svc.Recommendations(ctx, id)
+		if err != nil || len(res.Recommendations) != 0 {
+			t.Errorf("résultat = %+v, %v", res, err)
+		}
+	})
+
+	t.Run("exclut les inscriptions et filtre les réponses invalides", func(t *testing.T) {
+		rec := &fakeRecommender{source: "claude", recs: []Recommendation{
+			{EventID: "c", Reason: "ok"},
+			{EventID: "inventé", Reason: "n'existe pas"},
+			{EventID: "a", Reason: "déjà inscrit"},
+			{EventID: "c", Reason: "doublon"},
+			{EventID: "b", Reason: "ok"},
+		}}
+		env.svc.WithRecommender(rec)
+		res, err := env.svc.Recommendations(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []string{}
+		for _, r := range res.Recommendations {
+			got = append(got, r.EventID)
+		}
+		if !slices.Equal(got, []string{"c", "b"}) || res.Source != "claude" {
+			t.Errorf("recommandations = %v (source %s)", got, res.Source)
+		}
+		for _, ev := range rec.got {
+			if ev.ID == "a" {
+				t.Error("un événement déjà réservé ne doit pas être proposé au moteur")
+			}
+		}
+	})
+
+	t.Run("erreurs propagées", func(t *testing.T) {
+		env.svc.WithRecommender(&fakeRecommender{err: errors.New("moteur en panne")})
+		if _, err := env.svc.Recommendations(ctx, id); err == nil {
+			t.Error("l'erreur du moteur doit remonter")
+		}
+		if _, err := env.svc.Recommendations(ctx, "inconnu"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("membre inconnu : %v", err)
+		}
+		env.events.err = ErrEventsUnavailable
+		defer func() { env.events.err = nil }()
+		if _, err := env.svc.Recommendations(ctx, id); !errors.Is(err, ErrEventsUnavailable) {
+			t.Errorf("events indisponible : %v", err)
+		}
+	})
+}
+
+func TestValidationErrorMessage(t *testing.T) {
+	err := &ValidationError{Fields: map[string]string{"password": "10 caractères minimum", "email": "obligatoire"}}
+	if got := err.Error(); got != "données invalides (email : obligatoire, password : 10 caractères minimum)" {
+		t.Errorf("Error() = %q", got)
+	}
+}

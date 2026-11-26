@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Test de fumée : vérifie qu'une plateforme lancée avec docker compose répond de bout en bout.
+# Usage : ./scripts/smoke-test.sh   (après docker compose up)
+set -euo pipefail
+
+EVENTS=${EVENTS_URL:-http://localhost:8081}
+MEMBERS=${MEMBERS_URL:-http://localhost:8082}
+WEB=${WEB_URL:-http://localhost:3000}
+
+pass() { printf '  ok  %s\n' "$1"; }
+fail() { printf '  ÉCHEC  %s\n' "$1" >&2; exit 1; }
+
+echo "Services"
+curl -fsS "$EVENTS/readyz" >/dev/null && pass "events prêt" || fail "events ne répond pas"
+curl -fsS "$MEMBERS/readyz" >/dev/null && pass "members prêt" || fail "members ne répond pas"
+
+echo "Données de démonstration"
+count=$(curl -fsS "$EVENTS/events?upcoming=true" | grep -o '"id"' | wc -l | tr -d ' ')
+[ "$count" -ge 1 ] && pass "$count événements à venir" || fail "aucun événement à venir"
+event_id=$(curl -fsS "$EVENTS/events?upcoming=true" | sed -E 's/^\[\{"id":"([0-9a-f]+)".*/\1/')
+
+echo "Parcours membre"
+token=$(curl -fsS -X POST "$MEMBERS/auth/login" -H 'Content-Type: application/json' \
+  -d '{"email":"demo@agora.test","password":"agora-demo-2026"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
+[ -n "$token" ] && pass "connexion du compte de démo" || fail "connexion impossible"
+
+status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$MEMBERS/me/registrations" \
+  -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "{\"eventId\":\"$event_id\"}")
+{ [ "$status" = 201 ] || [ "$status" = 409 ]; } && pass "inscription à un événement ($status)" || fail "inscription : statut $status"
+
+curl -fsS "$MEMBERS/me/recommendations" -H "Authorization: Bearer $token" | grep -q '"recommendations"' \
+  && pass "recommandations" || fail "recommandations"
+
+status=$(curl -s -o /dev/null -w '%{http_code}' "$MEMBERS/me")
+[ "$status" = 401 ] && pass "route protégée sans jeton : 401" || fail "route protégée : statut $status"
+
+echo "Frontend"
+curl -fsS "$WEB/evenements" | grep -q "Agenda" && pass "page Agenda" || fail "page Agenda"
+curl -fsS "$WEB/evenements/$event_id" | grep -q "Retour à l" && pass "page événement" || fail "page événement"
+
+echo "Tout est vert."

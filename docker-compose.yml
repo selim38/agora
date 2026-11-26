@@ -1,0 +1,97 @@
+# Lance toute la plateforme en local : docker compose up --build
+# Puis ouvrir http://localhost:3000 (compte de démo : demo@agora.test / agora-demo-2026).
+#
+# Les valeurs par défaut ci-dessous ne servent qu'au développement local.
+# Pour les surcharger, copier .env.example en .env.
+name: agora
+
+x-events-env: &events-env
+  MONGO_URI: mongodb://mongo:27017
+  MONGO_DB: agora_events
+  ADMIN_API_KEY: ${ADMIN_API_KEY:-cle-admin-locale-a-changer}
+
+x-members-env: &members-env
+  MONGO_URI: mongodb://mongo:27017
+  MONGO_DB: agora_members
+  JWT_SECRET: ${JWT_SECRET:-secret-local-uniquement-0123456789abcdef}
+  EVENTS_API_URL: http://events:8081
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+
+services:
+  mongo:
+    image: mongo:8
+    ports:
+      - "127.0.0.1:27017:27017" # accessible depuis la machine seulement, pour lancer les services avec go run
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  events:
+    build: ./services/events
+    image: agora/events:local
+    environment:
+      <<: *events-env
+      PORT: "8081"
+    ports:
+      - "8081:8081"
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  # Tâche ponctuelle : insère les événements de démonstration puis s'arrête.
+  events-seed:
+    build: ./services/events # même image que events (le cache Docker évite de recompiler)
+    image: agora/events:local
+    entrypoint: ["/app/seed"]
+    environment: *events-env
+    depends_on:
+      events:
+        condition: service_healthy
+    restart: "no"
+
+  members:
+    build: ./services/members
+    image: agora/members:local
+    environment:
+      <<: *members-env
+      PORT: "8082"
+    ports:
+      - "8082:8082"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      events:
+        condition: service_healthy
+
+  members-seed:
+    build: ./services/members
+    image: agora/members:local
+    entrypoint: ["/app/seed"]
+    environment: *members-env
+    depends_on:
+      members:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build: ./web
+    image: agora/web:local
+    environment:
+      EVENTS_API_URL: http://events:8081
+      MEMBERS_API_URL: http://members:8082
+      COOKIE_SECURE: "false" # HTTP en local ; en production derrière HTTPS, laisser la valeur par défaut
+    ports:
+      - "3000:3000"
+    depends_on:
+      events-seed:
+        condition: service_completed_successfully
+      members-seed:
+        condition: service_completed_successfully
+
+volumes:
+  mongo-data:

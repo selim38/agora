@@ -1,0 +1,117 @@
+// Commande events : démarre l'API REST des événements.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"github.com/agora-demo/agora/services/events/internal/config"
+	"github.com/agora-demo/agora/services/events/internal/event"
+	"github.com/agora-demo/agora/services/events/internal/httpx"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "events")
+	slog.SetDefault(logger)
+
+	if err := run(logger); err != nil {
+		logger.Error("arrêt sur erreur", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if cfg.AdminAPIKey == "" {
+		logger.Warn("ADMIN_API_KEY vide : la création, la modification et la suppression d'événements sont désactivées")
+	}
+
+	// Le contexte est annulé à la réception de Ctrl+C (SIGINT) ou de SIGTERM (envoyé par Docker).
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	client, err := mongo.Connect(options.Client().ApplyURI(cfg.MongoURI))
+	if err != nil {
+		return fmt.Errorf("connexion MongoDB : %w", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := client.Disconnect(ctx); err != nil {
+			logger.Error("déconnexion MongoDB", "err", err)
+		}
+	}()
+
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := client.Ping(pingCtx, nil); err != nil {
+		return fmt.Errorf("MongoDB injoignable : %w", err)
+	}
+
+	repo := event.NewMongoRepository(client.Database(cfg.MongoDB))
+	if err := repo.EnsureIndexes(ctx); err != nil {
+		return err
+	}
+	svc := event.NewService(repo, time.Now)
+
+	mux := http.NewServeMux()
+	// Liveness : le processus répond. Readiness : il peut aussi joindre sa base.
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if err := client.Ping(r.Context(), nil); err != nil {
+			httpx.WriteError(w, http.StatusServiceUnavailable, "base de données injoignable", nil)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	})
+	event.NewHandler(svc, cfg.AdminAPIKey).Register(mux)
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           httpx.Chain(mux, httpx.Recover(logger), httpx.Logger(logger)),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		logger.Info("service démarré", "port", cfg.Port)
+		serveErr <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+	}
+
+	// Arrêt propre : on n'accepte plus de connexions et on laisse 10 s aux requêtes en cours.
+	logger.Info("arrêt demandé, fin des requêtes en cours")
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelShutdown()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("arrêt du serveur : %w", err)
+	}
+	logger.Info("service arrêté")
+	return nil
+}

@@ -1,5 +1,7 @@
 # Agora
 
+[![CI](https://github.com/selim38/agora/actions/workflows/ci.yml/badge.svg)](https://github.com/selim38/agora/actions/workflows/ci.yml)
+
 **Plateforme d'événements business pour un réseau de membres** : agenda des conférences, ateliers et afterworks, inscription des membres, réservation de places, recommandations personnalisées par IA.
 
 Projet personnel de démonstration, construit comme un produit réel : deux microservices **Go**, un frontend **Next.js 16** (App Router, TypeScript), **MongoDB**, **Docker Compose**, **CI GitHub Actions**, et l'**API Claude** pour les recommandations. Toutes les données sont fictives.

@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/agora-demo/agora/services/members/internal/member"
+	"github.com/selim38/agora/services/members/internal/member"
 )
 
 // Local recommande les événements qui partagent le plus de thèmes avec les centres d'intérêt du membre.

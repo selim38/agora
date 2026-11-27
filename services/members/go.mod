@@ -1,4 +1,4 @@
-module github.com/agora-demo/agora/services/members
+module github.com/selim38/agora/services/members
 
 go 1.27.4
 

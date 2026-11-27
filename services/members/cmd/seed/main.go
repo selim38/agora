@@ -12,10 +12,10 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/agora-demo/agora/services/members/internal/auth"
-	"github.com/agora-demo/agora/services/members/internal/config"
-	"github.com/agora-demo/agora/services/members/internal/eventsclient"
-	"github.com/agora-demo/agora/services/members/internal/member"
+	"github.com/selim38/agora/services/members/internal/auth"
+	"github.com/selim38/agora/services/members/internal/config"
+	"github.com/selim38/agora/services/members/internal/eventsclient"
+	"github.com/selim38/agora/services/members/internal/member"
 )
 
 // Compte de démonstration documenté dans le README. Il n'existe que dans les bases locales.

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agora-demo/agora/services/members/internal/member"
+	"github.com/selim38/agora/services/members/internal/member"
 )
 
 var day0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)

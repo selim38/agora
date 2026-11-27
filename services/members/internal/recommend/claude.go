@@ -12,7 +12,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
-	"github.com/agora-demo/agora/services/members/internal/member"
+	"github.com/selim38/agora/services/members/internal/member"
 )
 
 // Claude recommande des événements avec l'API Claude. Il lit les descriptions, pas seulement les tags,

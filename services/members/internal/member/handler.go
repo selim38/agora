@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/agora-demo/agora/services/members/internal/httpx"
+	"github.com/selim38/agora/services/members/internal/httpx"
 )
 
 // Authenticator protège une route et place l'identifiant du membre dans le contexte.

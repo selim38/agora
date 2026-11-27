@@ -11,7 +11,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/agora-demo/agora/services/members/internal/httpx"
+	"github.com/selim38/agora/services/members/internal/httpx"
 )
 
 const issuer = "agora-members"

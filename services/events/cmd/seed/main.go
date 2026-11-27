@@ -12,8 +12,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
-	"github.com/agora-demo/agora/services/events/internal/config"
-	"github.com/agora-demo/agora/services/events/internal/event"
+	"github.com/selim38/agora/services/events/internal/config"
+	"github.com/selim38/agora/services/events/internal/event"
 )
 
 // demo décrit un événement relatif à aujourd'hui : les données restent crédibles quel que soit le jour.

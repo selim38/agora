@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agora-demo/agora/services/events/internal/httpx"
+	"github.com/selim38/agora/services/events/internal/httpx"
 )
 
 const testAdminKey = "cle-de-test"

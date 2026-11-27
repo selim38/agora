@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agora-demo/agora/services/members/internal/httpx"
+	"github.com/selim38/agora/services/members/internal/httpx"
 )
 
 // fakeAuth accepte l'en-tête « Authorization: Bearer jeton-<id> » produit par fakeTokens.

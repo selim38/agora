@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/agora-demo/agora/services/events/internal/httpx"
+	"github.com/selim38/agora/services/events/internal/httpx"
 )
 
 // Handler expose le service en HTTP. Il traduit les erreurs métier en statuts HTTP,

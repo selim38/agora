@@ -12,7 +12,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
-	"github.com/agora-demo/agora/services/members/internal/member"
+	"github.com/selim38/agora/services/members/internal/member"
 )
 
 // fakeAnthropic imite l'API Messages : on teste le vrai SDK, sans appel réseau ni coût.

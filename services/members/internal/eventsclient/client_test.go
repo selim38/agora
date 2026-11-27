@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agora-demo/agora/services/members/internal/member"
+	"github.com/selim38/agora/services/members/internal/member"
 )
 
 // Un faux service events, servi par httptest : on teste le vrai client HTTP sans lancer events.

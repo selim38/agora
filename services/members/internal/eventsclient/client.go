@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/agora-demo/agora/services/members/internal/member"
+	"github.com/selim38/agora/services/members/internal/member"
 )
 
 // Client implémente member.EventsClient.

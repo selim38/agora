@@ -1,4 +1,4 @@
-module github.com/agora-demo/agora/services/events
+module github.com/selim38/agora/services/events
 
 go 1.27.4
 

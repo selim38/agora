@@ -28,7 +28,7 @@ Puis ouvrir **http://localhost:3000**. Compte de démonstration : `demo@agora.te
 
 Les données de démonstration (15 événements, 1 membre) sont créées automatiquement au premier lancement. Pour activer les recommandations par l'API Claude, copier `.env.example` en `.env` et renseigner `ANTHROPIC_API_KEY` ; sans clé, un algorithme local prend le relais.
 
-Vérifier que tout répond de bout en bout : `./scripts/smoke-test.sh`. Les autres commandes : `make help`.
+Vérifier que tout répond de bout en bout : `./scripts/smoke-test.sh`. Un port déjà pris ? `EVENTS_PORT=18081 docker compose up --build` (voir `.env.example`). Les autres commandes : `make help`.
 
 ## Architecture
 

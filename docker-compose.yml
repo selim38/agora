@@ -3,6 +3,7 @@
 #
 # Les valeurs par défaut ci-dessous ne servent qu'au développement local.
 # Pour les surcharger, copier .env.example en .env.
+# Port déjà pris sur la machine ? Exemple : EVENTS_PORT=18081 docker compose up --build
 name: agora
 
 x-events-env: &events-env
@@ -22,7 +23,7 @@ services:
   mongo:
     image: mongo:8
     ports:
-      - "127.0.0.1:27017:27017" # accessible depuis la machine seulement, pour lancer les services avec go run
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017" # accessible depuis la machine seulement, pour lancer les services avec go run
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -38,7 +39,7 @@ services:
       <<: *events-env
       PORT: "8081"
     ports:
-      - "127.0.0.1:8081:8081" # API exposées à la machine seulement, pas au réseau local
+      - "127.0.0.1:${EVENTS_PORT:-8081}:8081" # API exposées à la machine seulement, pas au réseau local
     depends_on:
       mongo:
         condition: service_healthy
@@ -61,7 +62,7 @@ services:
       <<: *members-env
       PORT: "8082"
     ports:
-      - "127.0.0.1:8082:8082"
+      - "127.0.0.1:${MEMBERS_PORT:-8082}:8082"
     depends_on:
       mongo:
         condition: service_healthy
@@ -86,7 +87,7 @@ services:
       MEMBERS_API_URL: http://members:8082
       COOKIE_SECURE: "false" # HTTP en local ; en production derrière HTTPS, laisser la valeur par défaut
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
     depends_on:
       events-seed:
         condition: service_completed_successfully

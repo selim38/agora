@@ -17,6 +17,7 @@ type fakeRepository struct {
 	members       map[string]Credentials // clé : identifiant
 	registrations []Registration
 	seats         map[string]int
+	waitlist      []WaitlistEntry
 	nextID        int
 	err           error // panne simulée
 }
@@ -138,10 +139,90 @@ func (f *fakeRepository) ReleaseSeat(_ context.Context, eventID string) error {
 	return nil
 }
 
-func (f *fakeRepository) SeatsTaken(_ context.Context, eventID string) (int, error) {
+func (f *fakeRepository) SeatStats(_ context.Context, ids []string) ([]SeatStats, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.seats[eventID], f.err
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := make([]SeatStats, 0, len(ids))
+	for _, id := range ids {
+		st := SeatStats{EventID: id, Taken: f.seats[id]}
+		for _, w := range f.waitlist {
+			if w.EventID == id {
+				st.Waitlist++
+			}
+		}
+		out = append(out, st)
+	}
+	return out, nil
+}
+
+func (f *fakeRepository) JoinWaitlist(_ context.Context, e WaitlistEntry) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	for _, w := range f.waitlist {
+		if w.MemberID == e.MemberID && w.EventID == e.EventID {
+			return ErrAlreadyWaitlisted
+		}
+	}
+	f.waitlist = append(f.waitlist, e)
+	return nil
+}
+
+func (f *fakeRepository) LeaveWaitlist(_ context.Context, memberID, eventID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := slices.IndexFunc(f.waitlist, func(w WaitlistEntry) bool { return w.MemberID == memberID && w.EventID == eventID })
+	if i < 0 {
+		return ErrNotRegistered
+	}
+	f.waitlist = slices.Delete(f.waitlist, i, i+1)
+	return nil
+}
+
+func (f *fakeRepository) PopWaitlist(_ context.Context, eventID string) (WaitlistEntry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return WaitlistEntry{}, f.err
+	}
+	// Ordre d'arrivée = ordre d'insertion (les tests utilisent une horloge figée).
+	i := slices.IndexFunc(f.waitlist, func(w WaitlistEntry) bool { return w.EventID == eventID })
+	if i < 0 {
+		return WaitlistEntry{}, ErrWaitlistEmpty
+	}
+	e := f.waitlist[i]
+	f.waitlist = slices.Delete(f.waitlist, i, i+1)
+	return e, nil
+}
+
+func (f *fakeRepository) ListWaitlist(_ context.Context, memberID string) ([]Registration, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := []Registration{}
+	for _, w := range f.waitlist {
+		if w.MemberID != memberID {
+			continue
+		}
+		pos := 1
+		for _, other := range f.waitlist {
+			if other.EventID == w.EventID {
+				if other.MemberID == memberID {
+					break
+				}
+				pos++
+			}
+		}
+		out = append(out, Registration{MemberID: memberID, EventID: w.EventID, RegisteredAt: w.JoinedAt, Status: StatusWaitlisted, Position: pos})
+	}
+	return out, nil
 }
 
 // fakeEvents simule le service events.

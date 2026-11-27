@@ -25,7 +25,22 @@ type Repository interface {
 	// ReserveSeat prend une place si l'événement n'est pas complet (opération atomique).
 	ReserveSeat(ctx context.Context, eventID string, capacity int) error
 	ReleaseSeat(ctx context.Context, eventID string) error
-	SeatsTaken(ctx context.Context, eventID string) (int, error)
+	SeatStats(ctx context.Context, eventIDs []string) ([]SeatStats, error)
+
+	JoinWaitlist(ctx context.Context, e WaitlistEntry) error
+	LeaveWaitlist(ctx context.Context, memberID, eventID string) error
+	// PopWaitlist retire et renvoie la demande la plus ancienne, en une seule opération atomique.
+	PopWaitlist(ctx context.Context, eventID string) (WaitlistEntry, error)
+	// ListWaitlist renvoie les demandes d'un membre, avec leur rang.
+	ListWaitlist(ctx context.Context, memberID string) ([]Registration, error)
+}
+
+// LoginLimiter freine les attaques par force brute sur un compte.
+type LoginLimiter interface {
+	// Allow indique si une tentative est permise pour cette clé, sinon le temps d'attente.
+	Allow(key string) (retryAfter time.Duration, ok bool)
+	Fail(key string)
+	Reset(key string)
 }
 
 // EventsClient interroge le service events. C'est la seule dépendance entre les deux services.
@@ -63,7 +78,14 @@ type Service struct {
 	now         func() time.Time
 	bcryptCost  int
 	dummyHash   []byte
-	recommender Recommender // facultatif (voir WithRecommender)
+	recommender Recommender  // facultatif (voir WithRecommender)
+	limiter     LoginLimiter // facultatif (voir WithLoginLimiter)
+}
+
+// WithLoginLimiter branche une limite de tentatives de connexion.
+func (s *Service) WithLoginLimiter(l LoginLimiter) *Service {
+	s.limiter = l
+	return s
 }
 
 // NewService crée le service. bcryptCost vaut bcrypt.DefaultCost en production, bcrypt.MinCost dans les tests.
@@ -102,20 +124,40 @@ func (s *Service) SignUp(ctx context.Context, in SignUpInput) (Session, error) {
 
 // Login vérifie les identifiants. Le message d'erreur est le même que l'e-mail soit inconnu
 // ou le mot de passe faux, pour ne pas révéler quels comptes existent.
+//
+// La limite est comptée par adresse e-mail et non par adresse IP : les requêtes arrivent toutes
+// du serveur Next.js (BFF), et c'est le compte visé qu'il faut protéger.
 func (s *Service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	email := normalizeEmail(in.Email)
+	if s.limiter != nil {
+		if wait, ok := s.limiter.Allow(email); !ok {
+			return Session{}, &TooManyAttemptsError{RetryAfter: wait}
+		}
+	}
+
 	c, err := s.repo.GetCredentialsByEmail(ctx, email)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(in.Password))
+		s.loginFailed(email)
 		return Session{}, ErrInvalidCredentials
 	case err != nil:
 		return Session{}, err
 	}
 	if bcrypt.CompareHashAndPassword(c.PasswordHash, []byte(in.Password)) != nil {
+		s.loginFailed(email)
 		return Session{}, ErrInvalidCredentials
 	}
+	if s.limiter != nil {
+		s.limiter.Reset(email)
+	}
 	return s.openSession(c.Member)
+}
+
+func (s *Service) loginFailed(email string) {
+	if s.limiter != nil {
+		s.limiter.Fail(email)
+	}
 }
 
 func (s *Service) openSession(m Member) (Session, error) {
@@ -131,12 +173,13 @@ func (s *Service) Get(ctx context.Context, id string) (Member, error) {
 	return s.repo.GetMember(ctx, id)
 }
 
-// Register inscrit un membre à un événement.
+// Register inscrit un membre à un événement. Si l'événement est complet et que joinWaitlist est vrai,
+// le membre rejoint la liste d'attente au lieu de recevoir une erreur.
 //
-// Il n'y a pas de transaction entre les deux étapes (une instance MongoDB seule n'en propose pas) :
+// Il n'y a pas de transaction entre les étapes (une instance MongoDB seule n'en propose pas) :
 // on enregistre d'abord l'inscription, puis on prend une place de façon atomique.
 // Si l'événement est complet, on annule l'inscription (action compensatoire).
-func (s *Service) Register(ctx context.Context, memberID, eventID string) (Registration, error) {
+func (s *Service) Register(ctx context.Context, memberID, eventID string, joinWaitlist bool) (Registration, error) {
 	ev, err := s.events.GetEvent(ctx, eventID)
 	if err != nil {
 		return Registration{}, err
@@ -145,35 +188,112 @@ func (s *Service) Register(ctx context.Context, memberID, eventID string) (Regis
 		return Registration{}, ErrEventPast
 	}
 
-	reg := Registration{MemberID: memberID, EventID: ev.ID, RegisteredAt: s.clock()}
+	reg := Registration{MemberID: memberID, EventID: ev.ID, RegisteredAt: s.clock(), Status: StatusConfirmed}
 	if err := s.repo.AddRegistration(ctx, reg); err != nil {
 		return Registration{}, err
 	}
-	if err := s.repo.ReserveSeat(ctx, ev.ID, ev.Capacity); err != nil {
-		if rbErr := s.repo.RemoveRegistration(ctx, memberID, ev.ID); rbErr != nil {
-			return Registration{}, errors.Join(err, fmt.Errorf("annulation de l'inscription : %w", rbErr))
-		}
+	err = s.repo.ReserveSeat(ctx, ev.ID, ev.Capacity)
+	if err == nil {
+		return reg, nil
+	}
+	if rbErr := s.repo.RemoveRegistration(ctx, memberID, ev.ID); rbErr != nil {
+		return Registration{}, errors.Join(err, fmt.Errorf("annulation de l'inscription : %w", rbErr))
+	}
+	if !errors.Is(err, ErrEventFull) || !joinWaitlist {
 		return Registration{}, err
 	}
-	return reg, nil
+	return s.joinWaitlist(ctx, memberID, ev.ID)
 }
 
-// Unregister annule l'inscription d'un membre et libère sa place.
+func (s *Service) joinWaitlist(ctx context.Context, memberID, eventID string) (Registration, error) {
+	entry := WaitlistEntry{MemberID: memberID, EventID: eventID, JoinedAt: s.clock()}
+	if err := s.repo.JoinWaitlist(ctx, entry); err != nil {
+		return Registration{}, err
+	}
+	waiting, err := s.repo.ListWaitlist(ctx, memberID)
+	if err != nil {
+		return Registration{}, err
+	}
+	for _, w := range waiting {
+		if w.EventID == eventID {
+			return w, nil
+		}
+	}
+	return Registration{MemberID: memberID, EventID: eventID, RegisteredAt: entry.JoinedAt, Status: StatusWaitlisted}, nil
+}
+
+// Unregister annule l'inscription d'un membre (ou sa place en liste d'attente).
+//
+// Quand une place confirmée se libère, elle passe directement à la plus ancienne demande en attente :
+// le compteur de places ne bouge pas. PopWaitlist retire la demande de façon atomique, donc deux
+// désinscriptions simultanées ne peuvent pas promouvoir la même personne.
 func (s *Service) Unregister(ctx context.Context, memberID, eventID string) error {
-	if err := s.repo.RemoveRegistration(ctx, memberID, eventID); err != nil {
+	err := s.repo.RemoveRegistration(ctx, memberID, eventID)
+	if errors.Is(err, ErrNotRegistered) {
+		return s.repo.LeaveWaitlist(ctx, memberID, eventID)
+	}
+	if err != nil {
 		return err
 	}
-	return s.repo.ReleaseSeat(ctx, eventID)
+
+	for {
+		next, err := s.repo.PopWaitlist(ctx, eventID)
+		if errors.Is(err, ErrWaitlistEmpty) {
+			return s.repo.ReleaseSeat(ctx, eventID)
+		}
+		if err != nil {
+			// La place reste comptée comme prise : mieux vaut une place vide qu'une salle en surréservation.
+			return fmt.Errorf("promotion depuis la liste d'attente : %w", err)
+		}
+		promoted := Registration{MemberID: next.MemberID, EventID: eventID, RegisteredAt: s.clock(), Status: StatusConfirmed}
+		err = s.repo.AddRegistration(ctx, promoted)
+		if errors.Is(err, ErrAlreadyRegistered) {
+			continue // déjà inscrit par ailleurs : on passe à la demande suivante
+		}
+		if err != nil {
+			return fmt.Errorf("promotion depuis la liste d'attente : %w", err)
+		}
+		return nil
+	}
 }
 
-// Registrations renvoie les inscriptions d'un membre, les plus récentes d'abord.
+// Registrations renvoie les inscriptions confirmées puis les demandes en liste d'attente.
 func (s *Service) Registrations(ctx context.Context, memberID string) ([]Registration, error) {
-	return s.repo.ListRegistrations(ctx, memberID)
+	confirmed, err := s.repo.ListRegistrations(ctx, memberID)
+	if err != nil {
+		return nil, err
+	}
+	waiting, err := s.repo.ListWaitlist(ctx, memberID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range confirmed {
+		confirmed[i].Status = StatusConfirmed
+	}
+	return append(confirmed, waiting...), nil
 }
 
-// SeatsTaken renvoie le nombre de places prises pour un événement.
-func (s *Service) SeatsTaken(ctx context.Context, eventID string) (int, error) {
-	return s.repo.SeatsTaken(ctx, eventID)
+// MaxSeatStatsIDs borne le nombre d'événements demandés en une seule requête.
+const MaxSeatStatsIDs = 100
+
+// SeatStats renvoie l'occupation de plusieurs événements en une requête (évite un appel par événement).
+func (s *Service) SeatStats(ctx context.Context, eventIDs []string) ([]SeatStats, error) {
+	ids := make([]string, 0, len(eventIDs))
+	seen := make(map[string]bool, len(eventIDs))
+	for _, id := range eventIDs {
+		id = strings.TrimSpace(id)
+		if id != "" && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return []SeatStats{}, nil
+	}
+	if len(ids) > MaxSeatStatsIDs {
+		return nil, &ValidationError{Fields: map[string]string{"eventIds": "100 identifiants au maximum"}}
+	}
+	return s.repo.SeatStats(ctx, ids)
 }
 
 func (s *Service) clock() time.Time {

@@ -43,12 +43,34 @@ type LoginInput struct {
 	Password string `json:"password"`
 }
 
-// Registration est l'inscription d'un membre à un événement.
+// Statuts d'une inscription.
+const (
+	StatusConfirmed  = "confirmed"  // place réservée
+	StatusWaitlisted = "waitlisted" // sur la liste d'attente
+)
+
+// Registration est l'inscription d'un membre à un événement, confirmée ou en liste d'attente.
 // L'événement appartient au service events : on ne garde ici que son identifiant.
 type Registration struct {
 	MemberID     string    `json:"memberId"`
 	EventID      string    `json:"eventId"`
 	RegisteredAt time.Time `json:"registeredAt"`
+	Status       string    `json:"status"`
+	Position     int       `json:"position,omitempty"` // rang dans la liste d'attente (1 = la prochaine place libérée)
+}
+
+// WaitlistEntry est une demande en liste d'attente. La plus ancienne est servie en premier.
+type WaitlistEntry struct {
+	MemberID string
+	EventID  string
+	JoinedAt time.Time
+}
+
+// SeatStats résume l'occupation d'un événement.
+type SeatStats struct {
+	EventID  string `json:"eventId"`
+	Taken    int    `json:"taken"`
+	Waitlist int    `json:"waitlist"`
 }
 
 // EventInfo est la vue minimale d'un événement dont le service members a besoin.
@@ -74,7 +96,26 @@ var (
 	ErrAlreadyRegistered  = errors.New("vous êtes déjà inscrit à cet événement")
 	ErrNotRegistered      = errors.New("vous n'êtes pas inscrit à cet événement")
 	ErrEventsUnavailable  = errors.New("le service des événements est indisponible")
+	ErrAlreadyWaitlisted  = errors.New("vous êtes déjà sur la liste d'attente de cet événement")
+	ErrWaitlistEmpty      = errors.New("liste d'attente vide")
+	ErrTooManyAttempts    = errors.New("trop de tentatives de connexion")
 )
+
+// TooManyAttemptsError indique combien de temps attendre avant de réessayer de se connecter.
+type TooManyAttemptsError struct {
+	RetryAfter time.Duration
+}
+
+func (e *TooManyAttemptsError) Error() string {
+	minutes := int(e.RetryAfter.Round(time.Minute).Minutes())
+	if minutes < 1 {
+		minutes = 1
+	}
+	return fmt.Sprintf("trop de tentatives de connexion : réessayez dans %d min", minutes)
+}
+
+// Is permet errors.Is(err, ErrTooManyAttempts).
+func (e *TooManyAttemptsError) Is(target error) bool { return target == ErrTooManyAttempts }
 
 // ValidationError liste les champs refusés.
 type ValidationError struct {

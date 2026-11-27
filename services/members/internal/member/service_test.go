@@ -3,6 +3,7 @@ package member
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -164,29 +165,29 @@ func TestRegister(t *testing.T) {
 
 	t.Run("inscription puis doublon", func(t *testing.T) {
 		env := newTestEnv()
-		reg, err := env.svc.Register(ctx, "m1", "atelier")
+		reg, err := env.svc.Register(ctx, "m1", "atelier", false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if reg.EventID != "atelier" || !reg.RegisteredAt.Equal(fixedNow) {
 			t.Errorf("inscription inattendue : %+v", reg)
 		}
-		if _, err := env.svc.Register(ctx, "m1", "atelier"); !errors.Is(err, ErrAlreadyRegistered) {
+		if _, err := env.svc.Register(ctx, "m1", "atelier", false); !errors.Is(err, ErrAlreadyRegistered) {
 			t.Errorf("erreur = %v, ErrAlreadyRegistered attendue", err)
 		}
-		if taken, _ := env.svc.SeatsTaken(ctx, "atelier"); taken != 1 {
-			t.Errorf("le doublon ne doit pas prendre de place : %d places prises", taken)
+		if st, _ := env.svc.SeatStats(ctx, []string{"atelier"}); st[0].Taken != 1 {
+			t.Errorf("le doublon ne doit pas prendre de place : %d places prises", st[0].Taken)
 		}
 	})
 
 	t.Run("événement complet : l'inscription est annulée", func(t *testing.T) {
 		env := newTestEnv() // capacité 2
 		for _, m := range []string{"m1", "m2"} {
-			if _, err := env.svc.Register(ctx, m, "atelier"); err != nil {
+			if _, err := env.svc.Register(ctx, m, "atelier", false); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if _, err := env.svc.Register(ctx, "m3", "atelier"); !errors.Is(err, ErrEventFull) {
+		if _, err := env.svc.Register(ctx, "m3", "atelier", false); !errors.Is(err, ErrEventFull) {
 			t.Fatalf("erreur = %v, ErrEventFull attendue", err)
 		}
 		regs, _ := env.svc.Registrations(ctx, "m3")
@@ -197,10 +198,10 @@ func TestRegister(t *testing.T) {
 
 	t.Run("événement introuvable ou passé", func(t *testing.T) {
 		env := newTestEnv()
-		if _, err := env.svc.Register(ctx, "m1", "inconnu"); !errors.Is(err, ErrEventNotFound) {
+		if _, err := env.svc.Register(ctx, "m1", "inconnu", false); !errors.Is(err, ErrEventNotFound) {
 			t.Errorf("erreur = %v, ErrEventNotFound attendue", err)
 		}
-		if _, err := env.svc.Register(ctx, "m1", "passe"); !errors.Is(err, ErrEventPast) {
+		if _, err := env.svc.Register(ctx, "m1", "passe", false); !errors.Is(err, ErrEventPast) {
 			t.Errorf("erreur = %v, ErrEventPast attendue", err)
 		}
 	})
@@ -208,7 +209,7 @@ func TestRegister(t *testing.T) {
 	t.Run("service events indisponible", func(t *testing.T) {
 		env := newTestEnv()
 		env.events.err = ErrEventsUnavailable
-		if _, err := env.svc.Register(ctx, "m1", "atelier"); !errors.Is(err, ErrEventsUnavailable) {
+		if _, err := env.svc.Register(ctx, "m1", "atelier", false); !errors.Is(err, ErrEventsUnavailable) {
 			t.Errorf("erreur = %v", err)
 		}
 	})
@@ -217,14 +218,14 @@ func TestRegister(t *testing.T) {
 func TestUnregister(t *testing.T) {
 	env := newTestEnv()
 	ctx := context.Background()
-	if _, err := env.svc.Register(ctx, "m1", "atelier"); err != nil {
+	if _, err := env.svc.Register(ctx, "m1", "atelier", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.svc.Unregister(ctx, "m1", "atelier"); err != nil {
 		t.Fatal(err)
 	}
-	if taken, _ := env.svc.SeatsTaken(ctx, "atelier"); taken != 0 {
-		t.Errorf("la place doit être libérée : %d", taken)
+	if st, _ := env.svc.SeatStats(ctx, []string{"atelier"}); st[0].Taken != 0 {
+		t.Errorf("la place doit être libérée : %d", st[0].Taken)
 	}
 	if err := env.svc.Unregister(ctx, "m1", "atelier"); !errors.Is(err, ErrNotRegistered) {
 		t.Errorf("erreur = %v, ErrNotRegistered attendue", err)
@@ -244,7 +245,7 @@ func TestRecommendations(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := session.Member.ID
-	if _, err := env.svc.Register(ctx, id, "a"); err != nil {
+	if _, err := env.svc.Register(ctx, id, "a", false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -302,5 +303,167 @@ func TestValidationErrorMessage(t *testing.T) {
 	err := &ValidationError{Fields: map[string]string{"password": "10 caractères minimum", "email": "obligatoire"}}
 	if got := err.Error(); got != "données invalides (email : obligatoire, password : 10 caractères minimum)" {
 		t.Errorf("Error() = %q", got)
+	}
+}
+
+func TestWaitlist(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv() // « atelier » : 2 places
+	for _, m := range []string{"m1", "m2"} {
+		if _, err := env.svc.Register(ctx, m, "atelier", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("complet sans liste d'attente : refus", func(t *testing.T) {
+		if _, err := env.svc.Register(ctx, "m3", "atelier", false); !errors.Is(err, ErrEventFull) {
+			t.Errorf("erreur = %v, ErrEventFull attendue", err)
+		}
+	})
+
+	t.Run("complet avec liste d'attente : rang 1 puis 2", func(t *testing.T) {
+		r3, err := env.svc.Register(ctx, "m3", "atelier", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r4, err := env.svc.Register(ctx, "m4", "atelier", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r3.Status != StatusWaitlisted || r3.Position != 1 || r4.Position != 2 {
+			t.Errorf("rangs inattendus : %+v / %+v", r3, r4)
+		}
+		if _, err := env.svc.Register(ctx, "m3", "atelier", true); !errors.Is(err, ErrAlreadyWaitlisted) {
+			t.Errorf("seconde demande : %v, ErrAlreadyWaitlisted attendue", err)
+		}
+		st, _ := env.svc.SeatStats(ctx, []string{"atelier"})
+		if st[0].Taken != 2 || st[0].Waitlist != 2 {
+			t.Errorf("occupation = %+v", st[0])
+		}
+	})
+
+	t.Run("une désinscription promeut la plus ancienne demande", func(t *testing.T) {
+		if err := env.svc.Unregister(ctx, "m1", "atelier"); err != nil {
+			t.Fatal(err)
+		}
+		regs, _ := env.svc.Registrations(ctx, "m3")
+		if len(regs) != 1 || regs[0].Status != StatusConfirmed {
+			t.Errorf("m3 doit être confirmé : %+v", regs)
+		}
+		regs, _ = env.svc.Registrations(ctx, "m4")
+		if len(regs) != 1 || regs[0].Position != 1 {
+			t.Errorf("m4 doit passer au rang 1 : %+v", regs)
+		}
+		st, _ := env.svc.SeatStats(ctx, []string{"atelier"})
+		if st[0].Taken != 2 || st[0].Waitlist != 1 {
+			t.Errorf("la place doit passer à m3 sans être libérée : %+v", st[0])
+		}
+	})
+
+	t.Run("quitter la liste d'attente", func(t *testing.T) {
+		if err := env.svc.Unregister(ctx, "m4", "atelier"); err != nil {
+			t.Fatal(err)
+		}
+		if err := env.svc.Unregister(ctx, "m4", "atelier"); !errors.Is(err, ErrNotRegistered) {
+			t.Errorf("erreur = %v, ErrNotRegistered attendue", err)
+		}
+	})
+
+	t.Run("sans demande en attente, la place est libérée", func(t *testing.T) {
+		if err := env.svc.Unregister(ctx, "m2", "atelier"); err != nil {
+			t.Fatal(err)
+		}
+		st, _ := env.svc.SeatStats(ctx, []string{"atelier"})
+		if st[0].Taken != 1 {
+			t.Errorf("places prises = %d, attendu 1", st[0].Taken)
+		}
+	})
+}
+
+func TestPromotionSkipsMemberAlreadyRegistered(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv()
+	for _, m := range []string{"m1", "m2"} {
+		if _, err := env.svc.Register(ctx, m, "atelier", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Demandes incohérentes injectées directement : m2 (déjà inscrit) puis m3.
+	env.repo.waitlist = []WaitlistEntry{{MemberID: "m2", EventID: "atelier"}, {MemberID: "m3", EventID: "atelier"}}
+	if err := env.svc.Unregister(ctx, "m1", "atelier"); err != nil {
+		t.Fatal(err)
+	}
+	if regs, _ := env.svc.Registrations(ctx, "m3"); len(regs) != 1 || regs[0].Status != StatusConfirmed {
+		t.Errorf("m3 doit être promu : %+v", regs)
+	}
+}
+
+func TestSeatStatsInput(t *testing.T) {
+	env := newTestEnv()
+	st, err := env.svc.SeatStats(context.Background(), []string{" a ", "a", "", "b"})
+	if err != nil || len(st) != 2 || st[0].EventID != "a" || st[1].EventID != "b" {
+		t.Errorf("identifiants mal nettoyés : %+v, %v", st, err)
+	}
+	empty, err := env.svc.SeatStats(context.Background(), []string{""})
+	if err != nil || len(empty) != 0 {
+		t.Errorf("liste vide attendue : %+v, %v", empty, err)
+	}
+	many := make([]string, MaxSeatStatsIDs+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("e%d", i)
+	}
+	var verr *ValidationError
+	if _, err := env.svc.SeatStats(context.Background(), many); !errors.As(err, &verr) {
+		t.Errorf("101 identifiants : %v, ValidationError attendue", err)
+	}
+}
+
+// fakeLimiter bloque après n échecs, sans notion de temps.
+type fakeLimiter struct {
+	n, fails int
+	resets   int
+}
+
+func (f *fakeLimiter) Allow(string) (time.Duration, bool) {
+	if f.fails >= f.n {
+		return 10 * time.Minute, false
+	}
+	return 0, true
+}
+func (f *fakeLimiter) Fail(string)  { f.fails++ }
+func (f *fakeLimiter) Reset(string) { f.fails = 0; f.resets++ }
+
+func TestLoginLimiter(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv()
+	lim := &fakeLimiter{n: 2}
+	env.svc.WithLoginLimiter(lim)
+	if _, err := env.svc.SignUp(ctx, validSignUp()); err != nil {
+		t.Fatal(err)
+	}
+	good := LoginInput{Email: "camille.martin@exemple.test", Password: "un-mot-de-passe-solide"}
+	bad := LoginInput{Email: good.Email, Password: "mauvais-mot-de-passe"}
+
+	if _, err := env.svc.Login(ctx, good); err != nil || lim.resets != 1 {
+		t.Fatalf("connexion réussie : %v (resets %d)", err, lim.resets)
+	}
+	for range 2 {
+		if _, err := env.svc.Login(ctx, bad); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("erreur = %v", err)
+		}
+	}
+	_, err := env.svc.Login(ctx, good)
+	var limited *TooManyAttemptsError
+	if !errors.As(err, &limited) || !errors.Is(err, ErrTooManyAttempts) || limited.RetryAfter != 10*time.Minute {
+		t.Fatalf("même avec le bon mot de passe, le compte doit être bloqué : %v", err)
+	}
+	if limited.Error() != "trop de tentatives de connexion : réessayez dans 10 min" {
+		t.Errorf("message = %q", limited.Error())
+	}
+	// Un e-mail inconnu compte aussi comme un échec.
+	lim.fails = 0
+	_, _ = env.svc.Login(ctx, LoginInput{Email: "inconnu@exemple.test", Password: "x"})
+	if lim.fails != 1 {
+		t.Errorf("échecs = %d, attendu 1", lim.fails)
 	}
 }

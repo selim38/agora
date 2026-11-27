@@ -1,56 +1,115 @@
 @import "tailwindcss";
 
-/* Jetons de couleur : une seule source, redéfinie pour le mode sombre. */
+/*
+ * Identité visuelle d'Agora : la salle et ses places.
+ * Fond gris-bleu de salle de conférence, encre bleu nuit, outremer pour l'action,
+ * jaune signal pour « votre place ». En mode sombre, la salle s'éteint et les sièges restent visibles.
+ */
 :root {
-  --paper: #f7f5f0;
-  --surface: #ffffff;
-  --ink: #1c1b19;
-  --muted: #625d54;
-  --line: #e2ddd2;
-  --accent: #1f5c4a;
-  --accent-ink: #ffffff;
-  --accent-soft: #e2ede8;
-  --danger: #a3341f;
-  --danger-soft: #f8e6e1;
+  --salle: #e9edf3;
+  --papier: #fbfcfe;
+  --encre: #101935;
+  --brume: #556078;
+  --ligne: #c3cad8;
+  --siege-libre: #7f89a5; /* contour d'un siège libre : 3,4:1 sur papier (WCAG, éléments graphiques) */
+  --outremer: #2b30d9;
+  --outremer-encre: #f6f7ff;
+  --signal: #ffc21a;
+  --signal-encre: #101935;
+  --complet: #b8322a;
+  --duree-siege: 260ms;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #141412;
-    --surface: #1c1b18;
-    --ink: #f1efe9;
-    --muted: #a8a296;
-    --line: #34312c;
-    --accent: #7cc4a8;
-    --accent-ink: #0f1f19;
-    --accent-soft: #1d2e28;
-    --danger: #f19a86;
-    --danger-soft: #3a1f19;
+    --salle: #0b1230;
+    --papier: #121b40;
+    --encre: #e8ecf7;
+    --brume: #9ba4c4;
+    --ligne: #34407a;
+    --siege-libre: #6874b8;
+    --outremer: #9095ff;
+    --outremer-encre: #0b1230;
+    --signal: #ffc21a;
+    --signal-encre: #101935;
+    --complet: #ff8a7d;
   }
 }
 
 @theme inline {
-  --color-paper: var(--paper);
-  --color-surface: var(--surface);
-  --color-ink: var(--ink);
-  --color-muted: var(--muted);
-  --color-line: var(--line);
-  --color-accent: var(--accent);
-  --color-accent-ink: var(--accent-ink);
-  --color-accent-soft: var(--accent-soft);
-  --color-danger: var(--danger);
-  --color-danger-soft: var(--danger-soft);
-  --font-sans: var(--font-geist-sans);
-  --font-display: var(--font-fraunces);
+  --color-salle: var(--salle);
+  --color-papier: var(--papier);
+  --color-encre: var(--encre);
+  --color-brume: var(--brume);
+  --color-ligne: var(--ligne);
+  --color-outremer: var(--outremer);
+  --color-outremer-encre: var(--outremer-encre);
+  --color-signal: var(--signal);
+  --color-signal-encre: var(--signal-encre);
+  --color-complet: var(--complet);
+  --font-sans: var(--font-archivo);
+}
+
+/* Une seule famille (Archivo), dont on fait varier la largeur : étendue pour les titres,
+   condensée pour les dates. La largeur porte la hiérarchie à la place d'une seconde police. */
+@utility largeur-etendue {
+  font-variation-settings: "wdth" 125;
+}
+@utility largeur-semi {
+  font-variation-settings: "wdth" 112;
+}
+@utility largeur-condensee {
+  font-variation-settings: "wdth" 68;
 }
 
 body {
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--salle);
+  color: var(--encre);
+  font-feature-settings: "tnum" 0;
+}
+
+.chiffres {
+  font-variant-numeric: tabular-nums;
 }
 
 /* ds-allow-hardcode : épaisseur et décalage standard de l'anneau de focus (WCAG 2.4.7). */
 :focus-visible {
-  outline: 2px solid var(--accent); /* ds-allow-hardcode */
+  outline: 2px solid var(--outremer); /* ds-allow-hardcode */
   outline-offset: 2px; /* ds-allow-hardcode */
+}
+
+/* Plan de salle : chaque case est un siège. */
+.siege {
+  aspect-ratio: 1;
+  border-radius: 2px; /* ds-allow-hardcode : coin de siège, volontairement presque carré */
+  border: 1.5px solid var(--siege-libre); /* ds-allow-hardcode */
+}
+.siege[data-etat="pris"] {
+  background: var(--encre);
+  border-color: var(--encre);
+}
+.siege[data-etat="vous"] {
+  background: var(--signal);
+  border-color: var(--signal);
+}
+.salle-complete .siege[data-etat="pris"] {
+  background: var(--complet);
+  border-color: var(--complet);
+}
+
+/* Le seul mouvement non déclenché par l'utilisateur : la salle se remplit au chargement. */
+@media (prefers-reduced-motion: no-preference) {
+  .salle-anime .siege[data-etat="pris"],
+  .salle-anime .siege[data-etat="vous"] {
+    animation: siege-occupe var(--duree-siege) ease-out both;
+    animation-delay: var(--delai, 0ms);
+  }
+}
+
+@keyframes siege-occupe {
+  from {
+    background: transparent;
+    border-color: var(--siege-libre);
+    transform: scale(0.6);
+  }
 }

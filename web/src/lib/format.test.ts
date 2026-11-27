@@ -3,7 +3,10 @@ import {
   dateBadge,
   formatDay,
   formatFullDate,
+  formatHour,
+  formatMonthYear,
   formatTimeRange,
+  formatWeekday,
   groupByMonth,
   pluralize,
 } from "./format";
@@ -17,14 +20,25 @@ describe("dates", () => {
     expect(formatFullDate(start)).toBe("jeudi 3 décembre 2026");
   });
 
+  it("écrit les heures à la française", () => {
+    expect(formatHour("2026-12-03T08:00:00Z")).toBe("9\u00a0h");
+    expect(formatHour(start)).toBe("9\u00a0h\u00a030");
+    expect(formatHour("2026-12-03T17:05:00Z")).toBe("18\u00a0h\u00a005");
+  });
+
   it("affiche une plage horaire sur une même journée", () => {
-    expect(formatTimeRange(start, "2026-12-03T10:30:00Z")).toBe("09:30 – 11:30");
+    expect(formatTimeRange(start, "2026-12-03T10:00:00Z")).toBe("9\u00a0h\u00a030 – 11\u00a0h");
   });
 
   it("affiche les deux dates si l'événement dure plusieurs jours", () => {
     expect(formatTimeRange(start, "2026-12-05T17:00:00Z")).toBe(
-      "du jeudi 3 décembre 09:30 au samedi 5 décembre 18:00",
+      "du jeudi 3 décembre, 9\u00a0h\u00a030, au samedi 5 décembre, 18\u00a0h",
     );
+  });
+
+  it("donne le jour de la semaine et le mois", () => {
+    expect(formatWeekday(start)).toBe("jeudi");
+    expect(formatMonthYear(start)).toBe("décembre 2026");
   });
 
   it("prépare la pastille de date", () => {

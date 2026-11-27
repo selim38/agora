@@ -14,7 +14,14 @@ export type Member = {
 };
 
 export type Session = { token: string; expiresAt: string; member: Member };
-export type Registration = { memberId: string; eventId: string; registeredAt: string };
+export type Registration = {
+  memberId: string;
+  eventId: string;
+  registeredAt: string;
+  status: "confirmed" | "waitlisted";
+  position?: number; // rang en liste d'attente
+};
+export type SeatStats = { eventId: string; taken: number; waitlist: number };
 export type Recommendations = {
   source: "claude" | "local";
   recommendations: { eventId: string; reason: string }[];
@@ -85,8 +92,9 @@ export async function getCurrentMember(): Promise<{ member: Member; token: strin
 
 export const getRegistrations = (token: string) => call<Registration[]>("GET", "/me/registrations", { token });
 
-export const registerToEvent = (token: string, eventId: string) =>
-  call<Registration>("POST", "/me/registrations", { token, body: { eventId } });
+/** Inscription ; avec waitlist, un événement complet place le membre en liste d'attente. */
+export const registerToEvent = (token: string, eventId: string, waitlist = false) =>
+  call<Registration>("POST", "/me/registrations", { token, body: { eventId, waitlist } });
 
 export const unregisterFromEvent = (token: string, eventId: string) =>
   call<void>("DELETE", `/me/registrations/${encodeURIComponent(eventId)}`, { token });
@@ -95,8 +103,9 @@ export const unregisterFromEvent = (token: string, eventId: string) =>
 export const getRecommendations = (token: string) =>
   call<Recommendations>("GET", "/me/recommendations", { token, timeoutMs: 25000 });
 
-/** Places prises, ou null si le service ne répond pas (la page reste affichable). */
-export async function getSeatsTaken(eventId: string): Promise<number | null> {
-  const res = await call<{ taken: number }>("GET", `/events/${encodeURIComponent(eventId)}/seats`);
-  return res.ok ? res.data.taken : null;
+/** Occupation de plusieurs événements en une requête ; carte vide si le service ne répond pas. */
+export async function getSeatStats(eventIds: string[]): Promise<Map<string, SeatStats>> {
+  if (eventIds.length === 0) return new Map();
+  const res = await call<SeatStats[]>("GET", `/seats?eventIds=${eventIds.map(encodeURIComponent).join(",")}`);
+  return new Map(res.ok ? res.data.map((s) => [s.eventId, s]) : []);
 }

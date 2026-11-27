@@ -29,20 +29,20 @@ export function SignUpForm() {
         error={f.password}
       />
       <fieldset>
-        <legend className="text-sm font-medium">Centres d&apos;intérêt</legend>
-        <p className="mt-1 text-xs text-muted">Ils servent à vous recommander des événements.</p>
+        <legend className="font-medium">Thèmes qui vous intéressent</legend>
+        <p className="mt-1 text-sm text-brume">Ils servent à vous suggérer des événements.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {INTERESTS.map((interest) => (
             <label
               key={interest}
-              className="cursor-pointer rounded-full border border-line px-3 py-1 text-sm has-checked:border-accent has-checked:bg-accent-soft has-checked:text-accent has-focus-visible:outline-2 has-focus-visible:outline-accent"
+              className="cursor-pointer rounded-sm bg-salle px-3 py-1.5 text-sm ring-1 ring-ligne hover:ring-encre has-checked:bg-encre has-checked:text-salle has-checked:ring-encre has-focus-visible:outline-2 has-focus-visible:outline-outremer"
             >
               <input type="checkbox" name="interests" value={interest} className="sr-only" />
               {interest}
             </label>
           ))}
         </div>
-        {f.interests && <p className="mt-1 text-sm text-danger">{f.interests}</p>}
+        {f.interests && <p className="mt-1.5 text-sm font-medium text-complet">{f.interests}</p>}
       </fieldset>
       <SubmitButton pending={pending}>Créer mon compte</SubmitButton>
     </form>

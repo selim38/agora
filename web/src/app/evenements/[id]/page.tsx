@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { RegistrationPanel, RegistrationPanelSkeleton } from "@/components/registration-panel";
-import { TagList } from "@/components/tag-list";
+import { RegistrationPanel } from "@/components/registration-panel";
+import { SeatMap } from "@/components/seat-map";
 import { getEvent } from "@/lib/events";
 import { formatFullDate, formatTimeRange, pluralize } from "@/lib/format";
 
 export default function EventPage({ params }: PageProps<"/evenements/[id]">) {
   return (
     <div>
-      <Link href="/evenements" className="text-sm text-muted hover:text-accent">
-        ← Retour à l&apos;agenda
+      <Link href="/evenements" className="text-sm font-medium underline underline-offset-4 hover:text-outremer">
+        Retour à l&apos;agenda
       </Link>
-      <Suspense fallback={<DetailSkeleton />}>
+      <Suspense fallback={<DetailFallback />}>
         <EventDetail params={params} />
       </Suspense>
     </div>
@@ -25,51 +25,71 @@ async function EventDetail({ params }: { params: PageProps<"/evenements/[id]">["
   if (!event) notFound();
 
   return (
-    <article className="mt-6 grid gap-10 md:grid-cols-[1fr_18rem]">
-      <div>
-        <TagList tags={event.tags} />
-        <h1 className="mt-4 font-display text-4xl font-semibold leading-tight tracking-tight">{event.title}</h1>
-        <p className="mt-6 whitespace-pre-line text-lg leading-relaxed">{event.description}</p>
-      </div>
-      <aside className="h-fit rounded-lg border border-line bg-surface p-5">
-        <dl className="space-y-4 text-sm">
-          <div>
-            <dt className="text-muted">Date</dt>
-            <dd className="mt-0.5 font-medium first-letter:uppercase">
-              <time dateTime={event.startsAt}>{formatFullDate(event.startsAt)}</time>
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted">Horaires</dt>
-            <dd className="mt-0.5 font-medium">{formatTimeRange(event.startsAt, event.endsAt)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">Lieu</dt>
-            <dd className="mt-0.5 font-medium">
-              {event.venue}, {event.city}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted">Capacité</dt>
-            <dd className="mt-0.5 font-medium">{pluralize(event.capacity, "place")}</dd>
-          </div>
+    <article className="mt-8 grid gap-12 lg:grid-cols-[1fr_auto] lg:gap-16">
+      <div className="max-w-2xl">
+        <h1 className="largeur-etendue text-[clamp(2rem,4.5vw,3.4rem)] font-extrabold leading-[1.02] tracking-tight">
+          {event.title}
+        </h1>
+        <dl className="mt-8 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-base">
+          <dt className="text-brume">Date</dt>
+          <dd className="first-letter:uppercase">
+            <time dateTime={event.startsAt}>{formatFullDate(event.startsAt)}</time>
+          </dd>
+          <dt className="text-brume">Horaires</dt>
+          <dd>{formatTimeRange(event.startsAt, event.endsAt)}</dd>
+          <dt className="text-brume">Lieu</dt>
+          <dd>
+            {event.venue}, {event.city}
+          </dd>
+          <dt className="text-brume">Salle</dt>
+          <dd>{pluralize(event.capacity, "place")}</dd>
+          {event.tags.length > 0 && (
+            <>
+              <dt className="text-brume">Thèmes</dt>
+              <dd>
+                {event.tags.map((t, i) => (
+                  <span key={t}>
+                    {i > 0 && ", "}
+                    <Link href={`/evenements?theme=${encodeURIComponent(t)}`} className="underline underline-offset-4 hover:text-outremer">
+                      {t}
+                    </Link>
+                  </span>
+                ))}
+              </dd>
+            </>
+          )}
         </dl>
-        <div className="mt-5">
-          <Suspense fallback={<RegistrationPanelSkeleton />}>
-            <RegistrationPanel event={event} />
-          </Suspense>
-        </div>
+        <p className="mt-10 whitespace-pre-line text-lg leading-relaxed">{event.description}</p>
+        <a
+          href={`/evenements/${event.id}/agenda.ics`}
+          className="mt-8 inline-block text-sm font-medium underline underline-offset-4 hover:text-outremer"
+        >
+          Ajouter à mon agenda (.ics)
+        </a>
+      </div>
+
+      <aside aria-label="Places et inscription" className="lg:w-[26rem]">
+        <Suspense fallback={<RoomFallback capacity={event.capacity} seed={event.id} />}>
+          <RegistrationPanel event={event} />
+        </Suspense>
       </aside>
     </article>
   );
 }
 
-function DetailSkeleton() {
+function RoomFallback({ capacity, seed }: { capacity: number; seed: string }) {
   return (
-    <div className="mt-6 space-y-4" aria-hidden="true">
-      <div className="h-6 w-32 animate-pulse rounded bg-line" />
-      <div className="h-10 w-3/4 animate-pulse rounded bg-line" />
-      <div className="h-24 w-full animate-pulse rounded bg-line" />
+    <div className="rounded-md bg-papier p-6 ring-1 ring-ligne">
+      <SeatMap capacity={capacity} taken={0} seed={seed} size="lg" />
+    </div>
+  );
+}
+
+function DetailFallback() {
+  return (
+    <div className="mt-8 space-y-4" aria-hidden="true">
+      <div className="h-12 w-3/4 animate-pulse rounded-sm bg-ligne/60" />
+      <div className="h-24 w-full max-w-2xl animate-pulse rounded-sm bg-ligne/60" />
     </div>
   );
 }

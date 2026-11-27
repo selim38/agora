@@ -13,8 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/selim38/agora/services/members/internal/auth"
@@ -24,6 +26,7 @@ import (
 	"github.com/selim38/agora/services/members/internal/member"
 	"github.com/selim38/agora/services/members/internal/ratelimit"
 	"github.com/selim38/agora/services/members/internal/recommend"
+	"github.com/selim38/agora/services/members/internal/telemetry"
 )
 
 func main() {
@@ -49,7 +52,17 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	client, err := mongo.Connect(options.Client().ApplyURI(cfg.MongoURI))
+	shutdownTracing, err := telemetry.Setup(ctx, "members")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownTracing(ctx) // envoie les derniers spans avant de quitter
+	}()
+
+	client, err := mongo.Connect(options.Client().ApplyURI(cfg.MongoURI).SetMonitor(telemetry.MongoMonitor()))
 	if err != nil {
 		return fmt.Errorf("connexion MongoDB : %w", err)
 	}
@@ -92,7 +105,7 @@ func run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           httpx.Chain(mux, httpx.Recover(logger), httpx.Logger(logger)),
+		Handler:           telemetry.Middleware(httpx.Chain(mux, httpx.Recover(logger), httpx.Logger(logger)), "members"),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second, // les recommandations par LLM peuvent prendre quelques secondes
@@ -130,7 +143,9 @@ func newRecommender(cfg config.Config, logger *slog.Logger) member.Recommender {
 		return recommend.Local{}
 	}
 	logger.Info("recommandations par l'API Claude", "model", cfg.AnthropicModel)
-	return recommend.NewClaude(cfg.AnthropicKey, cfg.AnthropicModel, recommend.Local{}, logger)
+	// Transport instrumenté : l'appel à l'API Claude apparaît dans la trace, avec sa durée.
+	return recommend.NewClaude(cfg.AnthropicKey, cfg.AnthropicModel, recommend.Local{}, logger,
+		option.WithHTTPClient(&http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}))
 }
 
 // healthcheck interroge /healthz sur le port local et renvoie le code de sortie attendu par Docker.

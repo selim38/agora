@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/selim38/agora/services/members/internal/member"
 )
 
@@ -22,7 +24,12 @@ type Client struct {
 
 // New crée un client. Le délai court évite qu'une panne du service events bloque les requêtes de members.
 func New(baseURL string) *Client {
-	return &Client{baseURL: baseURL, http: &http.Client{Timeout: 3 * time.Second}}
+	return &Client{baseURL: baseURL, http: &http.Client{
+		Timeout: 3 * time.Second,
+		// Le transport instrumenté ajoute l'en-tête « traceparent » : le service events rattache
+		// son span à la même trace.
+		Transport: otelhttp.NewTransport(http.DefaultTransport),
+	}}
 }
 
 // GetEvent lit un événement. 404 et 400 deviennent member.ErrEventNotFound ;

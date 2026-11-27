@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { Bandeau, Contenu } from "@/components/bandeau";
 import { EventRow, EventRowSkeleton } from "@/components/event-row";
 import { SeatMap } from "@/components/seat-map";
 import { getEvents, type AgoraEvent } from "@/lib/events";
@@ -10,8 +11,8 @@ import { getSeatStats } from "@/lib/members";
 // sont chargées à chaque requête, derrière des <Suspense> : la page s'affiche tout de suite.
 export default function HomePage() {
   return (
-    <div className="space-y-20">
-      <section className="grid items-center gap-12 lg:grid-cols-[1.3fr_1fr]">
+    <>
+      <Bandeau className="grid items-center gap-12 lg:grid-cols-[1.25fr_1fr] lg:gap-16 lg:pb-24">
         <div>
           <h1 className="largeur-etendue text-balance text-[clamp(2.3rem,5vw,4.1rem)] font-extrabold leading-[0.98] tracking-tight">
             Chaque rendez-vous a ses places. Prenez la vôtre.
@@ -27,7 +28,7 @@ export default function HomePage() {
             >
               Voir l&apos;agenda
             </Link>
-            <Link href="/inscription" className="font-medium underline decoration-2 underline-offset-4 hover:text-outremer">
+            <Link href="/inscription" className="font-medium underline decoration-2 underline-offset-4">
               Devenir membre
             </Link>
           </div>
@@ -36,24 +37,26 @@ export default function HomePage() {
         <Suspense fallback={<RoomFallback />}>
           <NextRoom />
         </Suspense>
-      </section>
+      </Bandeau>
 
-      <section aria-labelledby="prochains">
-        <div className="flex items-baseline justify-between gap-4">
-          <h2 id="prochains" className="largeur-semi text-2xl font-bold">
-            Prochains rendez-vous
-          </h2>
-          <Link href="/evenements" className="text-sm font-medium underline underline-offset-4 hover:text-outremer">
-            Tout l&apos;agenda
-          </Link>
-        </div>
-        <div className="mt-6 border-b border-ligne">
-          <Suspense fallback={<RowsFallback />}>
-            <NextEvents />
-          </Suspense>
-        </div>
-      </section>
-    </div>
+      <Contenu>
+        <section aria-labelledby="prochains">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 id="prochains" className="largeur-semi text-2xl font-bold">
+              Prochains rendez-vous
+            </h2>
+            <Link href="/evenements" className="text-sm font-medium underline underline-offset-4 hover:text-outremer">
+              Tout l&apos;agenda
+            </Link>
+          </div>
+          <div className="mt-6 border-b border-ligne">
+            <Suspense fallback={<RowsFallback />}>
+              <NextEvents />
+            </Suspense>
+          </div>
+        </section>
+      </Contenu>
+    </>
   );
 }
 
@@ -77,15 +80,15 @@ async function NextRoom() {
   return (
     <Link
       href={`/evenements/${next.id}`}
-      className="group flex flex-col items-center gap-5 rounded-md bg-papier p-6 ring-1 ring-ligne hover:ring-outremer sm:p-8"
+      className="group flex flex-col items-center gap-6"
     >
-      <SeatMap capacity={next.capacity} taken={taken} seed={next.id} animate size="lg" />
+      <SeatMap capacity={next.capacity} taken={taken} seed={next.id} animate size="xl" />
       <div className="w-full">
         <p className="text-sm text-brume">
           Prochain rendez-vous, {formatWeekday(next.startsAt)} {badge.day} {badge.month.replace(".", "")} à{" "}
           {formatHour(next.startsAt)}
         </p>
-        <p className="largeur-semi mt-1 text-lg font-semibold leading-snug decoration-outremer decoration-2 underline-offset-4 group-hover:underline">
+        <p className="largeur-semi mt-1 text-lg font-semibold leading-snug decoration-2 underline-offset-4 group-hover:underline">
           {next.title}
         </p>
         <p className="chiffres mt-1 text-sm">
@@ -98,8 +101,8 @@ async function NextRoom() {
 
 function RoomFallback({ message }: { message?: string }) {
   return (
-    <div className="flex flex-col items-center gap-5 rounded-md bg-papier p-6 ring-1 ring-ligne sm:p-8">
-      <SeatMap capacity={60} taken={0} seed="vide" size="lg" />
+    <div className="flex flex-col items-center gap-6">
+      <SeatMap capacity={60} taken={0} seed="vide" size="xl" />
       <p className="w-full text-sm text-brume">{message ?? "Ouverture de la salle…"}</p>
     </div>
   );

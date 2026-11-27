@@ -6,7 +6,7 @@ export function MemberBadge({ member }: { member: Member }) {
   return (
     <figure
       aria-label={`Badge de ${member.firstName} ${member.lastName}`}
-      className="relative mx-auto w-full max-w-[17rem] -rotate-2 overflow-hidden rounded-xl bg-papier shadow-[0_18px_40px_-24px_var(--encre)] ring-1 ring-ligne"
+      className="relative mx-auto w-full max-w-[17rem] -rotate-2 overflow-hidden rounded-xl bg-papier shadow-[0_18px_40px_-24px_var(--ombre)] ring-1 ring-ligne"
     >
       {/* Fente du cordon */}
       <span aria-hidden="true" className="mx-auto mt-4 block h-2.5 w-12 rounded-full bg-salle ring-1 ring-ligne" />

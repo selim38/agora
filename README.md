@@ -18,7 +18,7 @@ Projet personnel de démonstration, construit comme un produit réel : deux micr
 | **Architecture** | 2 services Go indépendants (chacun sa base) + un frontend Next.js qui sert de *Backend for Frontend*. Le navigateur ne parle jamais directement aux services. |
 | **Qualité** | Tests unitaires (fakes en mémoire), tests d'intégration sur un vrai MongoDB (testcontainers), tests HTTP de chaque route, test de bout en bout dans la CI, linters stricts. |
 | **Points techniques à regarder** | Réservation de place et promotion depuis la liste d'attente atomiques sous concurrence ([tests](services/members/internal/member/mongo_repository_integration_test.go)), JWT durci et limite de tentatives ([auth](services/members/internal/auth/token.go), [ratelimit](services/members/internal/ratelimit/ratelimit.go)), traçage de Next.js à MongoDB ([telemetry](services/members/internal/telemetry/telemetry.go)), LLM avec sortie JSON contrainte et repli automatique ([recommend](services/members/internal/recommend/claude.go)), Server Components + Suspense ([web](web/src/app/evenements/page.tsx)). |
-| **Interface** | Une identité construite sur le sujet : le plan de salle, qui se remplit sous vos yeux ([design](docs/design.md)). |
+| **Interface** | Une identité construite sur le sujet : chaque page s'ouvre sur un bandeau outremer comme une affiche d'événement, et le plan de salle s'y remplit sous vos yeux ([design](docs/design.md)). |
 | **Décisions** | Chaque choix structurant est expliqué dans [docs/adr](docs/adr). |
 
 ## Lancer le projet

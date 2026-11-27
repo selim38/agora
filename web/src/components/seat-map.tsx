@@ -7,7 +7,7 @@ type Props = {
   seed: string; // identifiant de l'événement : la salle est toujours dessinée pareil
   includesMine?: boolean;
   animate?: boolean;
-  size?: "md" | "lg";
+  size?: "md" | "lg" | "xl"; // xl : la salle en grand, sur le bandeau de l'accueil
 };
 
 /**
@@ -22,7 +22,11 @@ export function SeatMap({ capacity, taken, seed, includesMine = false, animate =
   const step = Math.min(16, 1200 / Math.max(taken, 1));
   // Une petite salle a des sièges plus grands : le plan garde à peu près la même largeur.
   const maxRem = { 8: 1.7, 12: 1.3, 16: 1.05, 20: 0.9 }[columns] ?? 1;
-  const seatWidth = size === "lg" ? `clamp(0.55rem, ${(maxRem * 1.6).toFixed(2)}vw, ${maxRem}rem)` : `${(maxRem * 0.6).toFixed(2)}rem`;
+  const seatWidth = {
+    md: `${(maxRem * 0.6).toFixed(2)}rem`,
+    lg: `clamp(0.55rem, ${(maxRem * 1.6).toFixed(2)}vw, ${maxRem}rem)`,
+    xl: `clamp(0.55rem, ${(maxRem * 2).toFixed(2)}vw, ${(maxRem * 1.4).toFixed(2)}rem)`,
+  }[size];
 
   return (
     <figure

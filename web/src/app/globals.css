@@ -4,8 +4,13 @@
  * Identité visuelle d'Agora : la salle et ses places.
  * Fond gris-bleu de salle de conférence, encre bleu nuit, outremer pour l'action,
  * jaune signal pour « votre place ». En mode sombre, la salle s'éteint et les sièges restent visibles.
+ *
+ * Chaque page commence par un bandeau outremer, comme une affiche d'événement (voir docs/design.md).
+ * Les jetons sont redéfinis sur le bandeau (.sur-bandeau) ; .hors-bandeau rétablit les valeurs de base
+ * pour une carte posée à cheval sur le bandeau.
  */
-:root {
+:root,
+.hors-bandeau {
   --salle: #e9edf3;
   --papier: #fbfcfe;
   --encre: #101935;
@@ -17,11 +22,31 @@
   --signal: #ffc21a;
   --signal-encre: #101935;
   --complet: #b8322a;
+  --ombre: #101935;
+}
+
+:root {
+  --bandeau: #2b30d9;
+  --bandeau-encre: #f6f7ff;
+  --bandeau-brume: #cdd0ff; /* texte secondaire : 5,6:1 sur le bandeau */
+  --bandeau-siege: #a9adff; /* contour d'un siège libre : 4:1 sur le bandeau */
+  --bandeau-action: #dfe1ff;
+  --bandeau-complet: #ff8a7d;
+  --pied: #101935;
+  --pied-encre: #e8ecf7;
+  --pied-brume: #9ba4c4;
   --duree-siege: 260ms;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --bandeau: #2329b5;
+    --bandeau-siege: #9599f0;
+    --pied: #050816;
+  }
+
+  :root,
+  .hors-bandeau {
     --salle: #0b1230;
     --papier: #121b40;
     --encre: #e8ecf7;
@@ -33,6 +58,7 @@
     --signal: #ffc21a;
     --signal-encre: #101935;
     --complet: #ff8a7d;
+    --ombre: #02040d;
   }
 }
 
@@ -47,6 +73,7 @@
   --color-signal: var(--signal);
   --color-signal-encre: var(--signal-encre);
   --color-complet: var(--complet);
+  --color-ombre: var(--ombre);
   --font-sans: var(--font-archivo);
 }
 
@@ -71,6 +98,46 @@ body {
   background: var(--salle);
   color: var(--encre);
   font-feature-settings: "tnum" 0;
+}
+
+/* Le bandeau : les composants (plan de salle, boutons, filtres) prennent ses couleurs sans variante dédiée.
+   Sièges pris en blanc, sièges libres en contour lavande, votre place reste jaune. */
+.sur-bandeau {
+  --salle: var(--bandeau);
+  --papier: var(--bandeau);
+  --encre: var(--bandeau-encre);
+  --brume: var(--bandeau-brume);
+  --ligne: var(--bandeau-siege);
+  --siege-libre: var(--bandeau-siege);
+  --outremer: var(--bandeau-action);
+  --outremer-encre: var(--bandeau);
+  --complet: var(--bandeau-complet);
+  background: var(--bandeau);
+  color: var(--encre);
+}
+
+/* La couleur du texte est héritée telle quelle : on la recalcule là où les jetons changent. */
+.hors-bandeau {
+  color: var(--encre);
+}
+
+/* Cordon du badge membre : jaune comme « votre place », il monte jusqu'en haut de la page
+   (la partie qui dépasse au-dessus du document n'est jamais visible). */
+.cordon {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  width: calc(var(--spacing) * 2.5);
+  height: calc(var(--spacing) * 200);
+  translate: -50% 0;
+  background: var(--signal);
+}
+
+.pied {
+  --encre: var(--pied-encre);
+  --brume: var(--pied-brume);
+  background: var(--pied);
+  color: var(--brume);
 }
 
 .chiffres {

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { logoutAction } from "@/app/actions";
+import { ACheval, Bandeau, Contenu } from "@/components/bandeau";
 import { EventRow, EventRowSkeleton } from "@/components/event-row";
 import { MemberBadge } from "@/components/member-badge";
 import { RegistrationForm } from "@/components/registration-form";
@@ -24,38 +25,52 @@ async function Account() {
   if (!current) redirect("/connexion?next=/mon-espace");
   const { member, token } = current;
 
+  // Le badge pend du bandeau, comme au cordon qu'on reçoit à l'accueil d'un événement.
   return (
-    <div className="grid gap-14 lg:grid-cols-[17rem_1fr] lg:gap-16">
-      <div className="space-y-6 lg:sticky lg:top-8 lg:self-start">
-        <MemberBadge member={member} />
-        <form action={logoutAction} className="text-center">
-          <button type="submit" className="text-sm text-brume underline underline-offset-4 hover:text-encre">
-            Se déconnecter
-          </button>
-        </form>
-      </div>
-
-      <div className="min-w-0 space-y-16">
-        <section aria-labelledby="inscriptions">
-          <h1 id="inscriptions" className="largeur-etendue text-[clamp(2rem,4vw,3rem)] font-extrabold leading-none tracking-tight">
+    <>
+      <Bandeau className="grid gap-10 lg:grid-cols-[17rem_1fr] lg:gap-16">
+        <ACheval>
+          <div className="relative">
+            <span aria-hidden="true" className="cordon hidden lg:block" />
+            <MemberBadge member={member} />
+          </div>
+        </ACheval>
+        <div className="-order-1 lg:order-none lg:self-end">
+          <h1 id="inscriptions" className="largeur-etendue text-[clamp(2.4rem,5vw,3.8rem)] font-extrabold leading-none tracking-tight">
             Mes places
           </h1>
-          <Suspense fallback={<RowsFallback />}>
-            <MyRegistrations token={token} />
-          </Suspense>
-        </section>
+          <p className="mt-4 max-w-xl text-lg text-brume">
+            Vos réservations, votre rang en liste d&apos;attente et des événements choisis pour vous.
+          </p>
+          <form action={logoutAction} className="mt-6">
+            <button type="submit" className="text-sm font-medium underline underline-offset-4">
+              Se déconnecter
+            </button>
+          </form>
+        </div>
+      </Bandeau>
 
-        <section aria-labelledby="recommandations">
-          <h2 id="recommandations" className="largeur-semi text-2xl font-bold">
-            À voir aussi
-          </h2>
-          {/* Section séparée : un appel au LLM plus lent ne retarde pas l'affichage des inscriptions. */}
-          <Suspense fallback={<RowsFallback />}>
-            <MyRecommendations token={token} />
-          </Suspense>
-        </section>
-      </div>
-    </div>
+      <Contenu className="grid gap-14 lg:grid-cols-[17rem_1fr] lg:gap-16">
+        <div aria-hidden="true" className="hidden lg:block" />
+        <div className="min-w-0 space-y-16">
+          <section aria-labelledby="inscriptions">
+            <Suspense fallback={<RowsFallback />}>
+              <MyRegistrations token={token} />
+            </Suspense>
+          </section>
+
+          <section aria-labelledby="recommandations">
+            <h2 id="recommandations" className="largeur-semi text-2xl font-bold">
+              À voir aussi
+            </h2>
+            {/* Section séparée : un appel au LLM plus lent ne retarde pas l'affichage des inscriptions. */}
+            <Suspense fallback={<RowsFallback />}>
+              <MyRecommendations token={token} />
+            </Suspense>
+          </section>
+        </div>
+      </Contenu>
+    </>
   );
 }
 
@@ -166,9 +181,14 @@ function RowsFallback() {
 
 function AccountFallback() {
   return (
-    <div className="grid gap-14 lg:grid-cols-[17rem_1fr]" aria-hidden="true">
-      <div className="h-80 animate-pulse rounded-xl bg-ligne/60" />
-      <RowsFallback />
+    <div aria-hidden="true">
+      <Bandeau>
+        <div className="h-14 w-72 max-w-full animate-pulse rounded-sm bg-ligne/30" />
+        <div className="mt-6 h-6 w-96 max-w-full animate-pulse rounded-sm bg-ligne/30" />
+      </Bandeau>
+      <Contenu>
+        <RowsFallback />
+      </Contenu>
     </div>
   );
 }

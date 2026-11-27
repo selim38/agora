@@ -77,6 +77,8 @@ services:
     depends_on:
       members:
         condition: service_healthy
+      events-seed:
+        condition: service_completed_successfully # remplit les salles des événements de démonstration
     restart: "no"
 
   web:

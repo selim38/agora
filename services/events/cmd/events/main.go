@@ -19,6 +19,7 @@ import (
 	"github.com/selim38/agora/services/events/internal/config"
 	"github.com/selim38/agora/services/events/internal/event"
 	"github.com/selim38/agora/services/events/internal/httpx"
+	"github.com/selim38/agora/services/events/internal/telemetry"
 )
 
 func main() {
@@ -49,7 +50,17 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	client, err := mongo.Connect(options.Client().ApplyURI(cfg.MongoURI))
+	shutdownTracing, err := telemetry.Setup(ctx, "events")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownTracing(ctx) // envoie les derniers spans avant de quitter
+	}()
+
+	client, err := mongo.Connect(options.Client().ApplyURI(cfg.MongoURI).SetMonitor(telemetry.MongoMonitor()))
 	if err != nil {
 		return fmt.Errorf("connexion MongoDB : %w", err)
 	}
@@ -89,7 +100,7 @@ func run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           httpx.Chain(mux, httpx.Recover(logger), httpx.Logger(logger)),
+		Handler:           telemetry.Middleware(httpx.Chain(mux, httpx.Recover(logger), httpx.Logger(logger)), "events"),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

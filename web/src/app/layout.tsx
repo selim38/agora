@@ -1,51 +1,52 @@
 import type { Metadata } from "next";
-import { Fraunces, Geist } from "next/font/google";
+import { Archivo } from "next/font/google";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AccountNav } from "@/components/account-nav";
 import "./globals.css";
 
-const geist = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
-const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"] });
+// Une seule famille variable, chargée avec son axe de largeur (wdth) : voir globals.css.
+const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"] });
 
 export const metadata: Metadata = {
-  title: { default: "Agora · événements business pour membres", template: "%s · Agora" },
+  title: { default: "Agora, les événements du réseau", template: "%s · Agora" },
   description:
-    "Agora rassemble l'agenda des événements business d'un réseau de membres : conférences, ateliers, afterworks.",
+    "Agenda des conférences, ateliers et afterworks d'un réseau de membres, avec inscription et places comptées en direct.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="fr" className={`${geist.variable} ${fraunces.variable} h-full antialiased`}>
+    <html lang="fr" className={`${archivo.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
         <a
           href="#contenu"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:rounded focus:bg-surface focus:px-3 focus:py-2"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-10 focus:bg-papier focus:px-3 focus:py-2"
         >
           Aller au contenu
         </a>
-        <header className="border-b border-line">
-          <div className="mx-auto flex max-w-5xl items-center justify-between gap-6 px-4 py-4 sm:px-6">
-            <Link href="/" className="font-display text-2xl font-semibold tracking-tight">
-              Agora
+        <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-6 px-4 pt-6 sm:px-8">
+          <Link href="/" className="largeur-etendue text-2xl font-black tracking-tight" aria-label="Agora, accueil">
+            Agora
+          </Link>
+          <nav aria-label="Navigation principale" className="flex items-center gap-6 text-sm font-medium">
+            <Link href="/evenements" className="decoration-2 underline-offset-4 hover:underline">
+              Agenda
             </Link>
-            <nav aria-label="Navigation principale" className="flex items-center gap-5 text-sm">
-              <Link href="/evenements" className="hover:text-accent">
-                Agenda
-              </Link>
-              {/* Lit le cookie de session : rendu à la requête, derrière Suspense, sans bloquer le reste de la page. */}
-              <Suspense fallback={null}>
-                <AccountNav />
-              </Suspense>
-            </nav>
-          </div>
+            {/* Lit le cookie de session : rendu à la requête, derrière Suspense, sans bloquer le reste. */}
+            <Suspense fallback={null}>
+              <AccountNav />
+            </Suspense>
+          </nav>
         </header>
-        <main id="contenu" className="mx-auto w-full max-w-5xl flex-1 px-4 py-10 sm:px-6">
+        <main id="contenu" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-20 pt-12 sm:px-8 sm:pt-16">
           {children}
         </main>
-        <footer className="border-t border-line">
-          <p className="mx-auto max-w-5xl px-4 py-6 text-sm text-muted sm:px-6">
-            Agora est un projet de démonstration : les événements, lieux et membres sont fictifs.
+        <footer className="mx-auto w-full max-w-6xl px-4 pb-10 text-sm text-brume sm:px-8">
+          <p>
+            Projet de démonstration : les événements, les lieux et les membres sont fictifs.{" "}
+            <a href="https://github.com/selim38/agora" className="underline underline-offset-4 hover:text-encre">
+              Code source sur GitHub
+            </a>
           </p>
         </footer>
       </body>

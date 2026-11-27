@@ -17,8 +17,9 @@ const fullFormat = new Intl.DateTimeFormat("fr-FR", {
   timeZone: TIME_ZONE,
 });
 const timeFormat = new Intl.DateTimeFormat("fr-FR", {
-  hour: "2-digit",
+  hour: "numeric",
   minute: "2-digit",
+  hourCycle: "h23",
   timeZone: TIME_ZONE,
 });
 const monthFormat = new Intl.DateTimeFormat("fr-FR", {
@@ -52,14 +53,27 @@ export function formatFullDate(iso: string): string {
   return fullFormat.format(new Date(iso));
 }
 
-/** « 09:00 – 11:00 », ou les deux dates complètes si l'événement dure plusieurs jours. */
+/** Heure à la française : « 9 h », « 18 h 30 » (espace insécable avant et après le h). */
+export function formatHour(iso: string): string {
+  const parts = timeFormat.formatToParts(new Date(iso));
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+  const minute = parts.find((p) => p.type === "minute")?.value ?? "00";
+  return minute === "00" ? `${hour}\u00a0h` : `${hour}\u00a0h\u00a0${minute}`;
+}
+
+/** « 9 h – 11 h 30 », ou les deux dates si l'événement dure plusieurs jours. */
 export function formatTimeRange(startIso: string, endIso: string): string {
   const start = new Date(startIso);
   const end = new Date(endIso);
   if (keyFormat.format(start) !== keyFormat.format(end)) {
-    return `du ${dayFormat.format(start)} ${timeFormat.format(start)} au ${dayFormat.format(end)} ${timeFormat.format(end)}`;
+    return `du ${dayFormat.format(start)}, ${formatHour(startIso)}, au ${dayFormat.format(end)}, ${formatHour(endIso)}`;
   }
-  return `${timeFormat.format(start)} – ${timeFormat.format(end)}`;
+  return `${formatHour(startIso)} – ${formatHour(endIso)}`;
+}
+
+/** Jour de la semaine seul : « lundi ». */
+export function formatWeekday(iso: string): string {
+  return new Intl.DateTimeFormat("fr-FR", { weekday: "long", timeZone: TIME_ZONE }).format(new Date(iso));
 }
 
 /** Pastille de date : { day: "3", month: "déc." } */
@@ -87,6 +101,11 @@ export function groupByMonth<T extends { startsAt: string }>(
     group.items.push(item);
   }
   return groups;
+}
+
+/** « membre depuis novembre 2026 » */
+export function formatMonthYear(iso: string): string {
+  return monthFormat.format(new Date(iso));
 }
 
 /** « 1 place », « 60 places » */

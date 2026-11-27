@@ -52,7 +52,7 @@ export async function logoutAction(): Promise<void> {
 
 export type RegistrationState = { error?: string };
 
-/** Inscription ou désinscription, selon le champ « intent » du formulaire. */
+/** Réservation, liste d'attente ou annulation, selon le champ « intent » du formulaire. */
 export async function registrationAction(_prev: RegistrationState, formData: FormData): Promise<RegistrationState> {
   const eventId = text(formData, "eventId");
   const token = await getToken();
@@ -60,10 +60,11 @@ export async function registrationAction(_prev: RegistrationState, formData: For
     redirect(`/connexion?next=${encodeURIComponent(`/evenements/${eventId}`)}`);
   }
 
+  const intent = formData.get("intent");
   const res =
-    formData.get("intent") === "unregister"
+    intent === "unregister"
       ? await unregisterFromEvent(token, eventId)
-      : await registerToEvent(token, eventId);
+      : await registerToEvent(token, eventId, intent === "waitlist");
 
   if (!res.ok) {
     if (res.status === 401) {

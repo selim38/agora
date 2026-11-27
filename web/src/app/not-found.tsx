@@ -1,14 +1,26 @@
 import Link from "next/link";
+import { SeatMap } from "@/components/seat-map";
 
 export default function NotFound() {
   return (
-    <div className="py-16 text-center">
-      <p className="font-display text-6xl font-semibold text-accent">404</p>
-      <h1 className="mt-4 font-display text-2xl font-semibold">Cette page n&apos;existe pas</h1>
-      <p className="mt-2 text-muted">L&apos;événement a peut-être été retiré de l&apos;agenda.</p>
-      <Link href="/evenements" className="mt-8 inline-block text-accent underline underline-offset-4">
-        Retour à l&apos;agenda
-      </Link>
+    <div className="grid items-center gap-12 py-8 lg:grid-cols-2">
+      <div>
+        <h1 className="largeur-etendue text-[clamp(2.4rem,5vw,3.8rem)] font-extrabold leading-none tracking-tight">
+          Cette salle est vide.
+        </h1>
+        <p className="mt-4 max-w-md text-lg text-brume">
+          La page demandée n&apos;existe pas, ou l&apos;événement a été retiré de l&apos;agenda.
+        </p>
+        <Link
+          href="/evenements"
+          className="mt-8 inline-block rounded-sm bg-outremer px-5 py-3 font-semibold text-outremer-encre hover:bg-encre hover:text-salle"
+        >
+          Voir l&apos;agenda
+        </Link>
+      </div>
+      <div className="flex justify-center rounded-md bg-papier p-8 ring-1 ring-ligne">
+        <SeatMap capacity={48} taken={0} seed="404" size="lg" />
+      </div>
     </div>
   );
 }

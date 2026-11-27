@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -5,6 +6,13 @@ import { RegistrationPanel } from "@/components/registration-panel";
 import { SeatMap } from "@/components/seat-map";
 import { getEvent } from "@/lib/events";
 import { formatFullDate, formatTimeRange, pluralize } from "@/lib/format";
+
+// Le titre de l'onglet reprend celui de l'événement. getEvent est dédupliqué :
+// la page et les métadonnées ne font qu'un appel au service events.
+export async function generateMetadata({ params }: PageProps<"/evenements/[id]">): Promise<Metadata> {
+  const event = await getEvent((await params).id);
+  return event ? { title: event.title, description: event.description } : { title: "Événement introuvable" };
+}
 
 export default function EventPage({ params }: PageProps<"/evenements/[id]">) {
   return (

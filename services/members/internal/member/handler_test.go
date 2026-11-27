@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -232,4 +233,59 @@ func TestHandlerProtectedRoutes(t *testing.T) {
 			t.Errorf("désinscription : statut = %d", resp.StatusCode)
 		}
 	})
+}
+
+func TestHandlerWaitlistAndSeats(t *testing.T) {
+	srv, env := newTestServer(t)
+	ctx := t.Context()
+	for _, m := range []string{"m1", "m2"} {
+		if _, err := env.svc.Register(ctx, m, "atelier", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	resp := call(t, http.MethodPost, srv.URL+"/me/registrations", "jeton-m3", map[string]string{"eventId": "atelier"})
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("complet sans liste d'attente : statut %d, attendu 409", resp.StatusCode)
+	}
+	resp = call(t, http.MethodPost, srv.URL+"/me/registrations", "jeton-m3", map[string]any{"eventId": "atelier", "waitlist": true})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("liste d'attente : statut %d, attendu 201", resp.StatusCode)
+	}
+	if reg := decodeBody[Registration](t, resp); reg.Status != StatusWaitlisted || reg.Position != 1 {
+		t.Errorf("inscription = %+v", reg)
+	}
+	resp = call(t, http.MethodPost, srv.URL+"/me/registrations", "jeton-m3", map[string]any{"eventId": "atelier", "waitlist": true})
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("seconde demande : statut %d, attendu 409", resp.StatusCode)
+	}
+
+	resp = call(t, http.MethodGet, srv.URL+"/seats?eventIds=atelier,passe", "", nil)
+	stats := decodeBody[[]SeatStats](t, resp)
+	if len(stats) != 2 || stats[0].Taken != 2 || stats[0].Waitlist != 1 || stats[1].Taken != 0 {
+		t.Errorf("occupation = %+v", stats)
+	}
+	resp = call(t, http.MethodGet, srv.URL+"/events/atelier/seats", "", nil)
+	if one := decodeBody[SeatStats](t, resp); one.Waitlist != 1 {
+		t.Errorf("occupation = %+v", one)
+	}
+	many := make([]string, MaxSeatStatsIDs+1)
+	for i := range many {
+		many[i] = "e" + strconv.Itoa(i)
+	}
+	if resp := call(t, http.MethodGet, srv.URL+"/seats?eventIds="+strings.Join(many, ","), "", nil); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("101 identifiants : statut %d, attendu 400", resp.StatusCode)
+	}
+}
+
+func TestHandlerTooManyAttempts(t *testing.T) {
+	srv, env := newTestServer(t)
+	env.svc.WithLoginLimiter(&fakeLimiter{n: 0})
+	resp := call(t, http.MethodPost, srv.URL+"/auth/login", "", LoginInput{Email: "a@exemple.test", Password: "x"})
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("statut = %d, attendu 429", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Retry-After"); got != "601" {
+		t.Errorf("Retry-After = %q, attendu 601", got)
+	}
 }

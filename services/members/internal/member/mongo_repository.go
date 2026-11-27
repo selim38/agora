@@ -17,6 +17,7 @@ type MongoRepository struct {
 	members       *mongo.Collection
 	registrations *mongo.Collection
 	seats         *mongo.Collection
+	waitlist      *mongo.Collection
 }
 
 // NewMongoRepository crée le repository sur la base donnée.
@@ -25,6 +26,7 @@ func NewMongoRepository(db *mongo.Database) *MongoRepository {
 		members:       db.Collection("members"),
 		registrations: db.Collection("registrations"),
 		seats:         db.Collection("seats"),
+		waitlist:      db.Collection("waitlist"),
 	}
 }
 
@@ -56,6 +58,12 @@ type registrationDocument struct {
 	RegisteredAt time.Time `bson:"registeredAt"`
 }
 
+type waitlistDocument struct {
+	MemberID string    `bson:"memberId"`
+	EventID  string    `bson:"eventId"`
+	JoinedAt time.Time `bson:"joinedAt"`
+}
+
 // seatsDocument compte les places prises pour un événement (_id = identifiant de l'événement).
 type seatsDocument struct {
 	EventID string `bson:"_id"`
@@ -76,6 +84,12 @@ func (r *MongoRepository) EnsureIndexes(ctx context.Context) error {
 		{Keys: bson.D{{Key: "memberId", Value: 1}, {Key: "registeredAt", Value: -1}}},
 	}); err != nil {
 		return fmt.Errorf("index registrations : %w", err)
+	}
+	if _, err := r.waitlist.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "memberId", Value: 1}, {Key: "eventId", Value: 1}}, Options: options.Index().SetUnique(true)},
+		{Keys: bson.D{{Key: "eventId", Value: 1}, {Key: "joinedAt", Value: 1}}}, // file d'attente : la plus ancienne d'abord
+	}); err != nil {
+		return fmt.Errorf("index waitlist : %w", err)
 	}
 	return nil
 }
@@ -132,7 +146,9 @@ func (r *MongoRepository) GetMember(ctx context.Context, id string) (Member, err
 
 // AddRegistration enregistre une inscription ; l'index unique refuse les doublons.
 func (r *MongoRepository) AddRegistration(ctx context.Context, reg Registration) error {
-	_, err := r.registrations.InsertOne(ctx, registrationDocument(reg))
+	_, err := r.registrations.InsertOne(ctx, registrationDocument{
+		MemberID: reg.MemberID, EventID: reg.EventID, RegisteredAt: reg.RegisteredAt,
+	})
 	if mongo.IsDuplicateKeyError(err) {
 		return ErrAlreadyRegistered
 	}
@@ -169,7 +185,9 @@ func (r *MongoRepository) ListRegistrations(ctx context.Context, memberID string
 	}
 	out := make([]Registration, 0, len(docs))
 	for _, d := range docs {
-		out = append(out, Registration{MemberID: d.MemberID, EventID: d.EventID, RegisteredAt: d.RegisteredAt.UTC()})
+		out = append(out, Registration{
+			MemberID: d.MemberID, EventID: d.EventID, RegisteredAt: d.RegisteredAt.UTC(), Status: StatusConfirmed,
+		})
 	}
 	return out, nil
 }
@@ -216,15 +234,117 @@ func (r *MongoRepository) ReleaseSeat(ctx context.Context, eventID string) error
 	return nil
 }
 
-// SeatsTaken renvoie le nombre de places prises (0 si personne ne s'est encore inscrit).
-func (r *MongoRepository) SeatsTaken(ctx context.Context, eventID string) (int, error) {
-	var doc seatsDocument
-	err := r.seats.FindOne(ctx, bson.D{{Key: "_id", Value: eventID}}).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return 0, nil
+// SeatStats renvoie l'occupation de plusieurs événements, dans l'ordre demandé, en deux requêtes
+// au total quel que soit le nombre d'événements.
+func (r *MongoRepository) SeatStats(ctx context.Context, eventIDs []string) ([]SeatStats, error) {
+	cur, err := r.seats.Find(ctx, bson.D{{Key: "_id", Value: bson.D{{Key: "$in", Value: eventIDs}}}})
+	if err != nil {
+		return nil, fmt.Errorf("lecture des compteurs de places : %w", err)
+	}
+	var seats []seatsDocument
+	if err := cur.All(ctx, &seats); err != nil {
+		return nil, fmt.Errorf("lecture des compteurs de places : %w", err)
+	}
+
+	cur, err = r.waitlist.Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$match", Value: bson.D{{Key: "eventId", Value: bson.D{{Key: "$in", Value: eventIDs}}}}}},
+		{{Key: "$group", Value: bson.D{{Key: "_id", Value: "$eventId"}, {Key: "count", Value: bson.D{{Key: "$sum", Value: 1}}}}}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("comptage des listes d'attente : %w", err)
+	}
+	var waiting []struct {
+		EventID string `bson:"_id"`
+		Count   int    `bson:"count"`
+	}
+	if err := cur.All(ctx, &waiting); err != nil {
+		return nil, fmt.Errorf("comptage des listes d'attente : %w", err)
+	}
+
+	byID := make(map[string]*SeatStats, len(eventIDs))
+	out := make([]SeatStats, len(eventIDs))
+	for i, id := range eventIDs {
+		out[i] = SeatStats{EventID: id}
+		byID[id] = &out[i]
+	}
+	for _, s := range seats {
+		if st, ok := byID[s.EventID]; ok {
+			st.Taken = s.Taken
+		}
+	}
+	for _, w := range waiting {
+		if st, ok := byID[w.EventID]; ok {
+			st.Waitlist = w.Count
+		}
+	}
+	return out, nil
+}
+
+// JoinWaitlist ajoute une demande ; l'index unique refuse une seconde demande du même membre.
+func (r *MongoRepository) JoinWaitlist(ctx context.Context, e WaitlistEntry) error {
+	_, err := r.waitlist.InsertOne(ctx, waitlistDocument(e))
+	if mongo.IsDuplicateKeyError(err) {
+		return ErrAlreadyWaitlisted
 	}
 	if err != nil {
-		return 0, fmt.Errorf("lecture du compteur de places : %w", err)
+		return fmt.Errorf("ajout en liste d'attente : %w", err)
 	}
-	return doc.Taken, nil
+	return nil
+}
+
+// LeaveWaitlist retire la demande d'un membre.
+func (r *MongoRepository) LeaveWaitlist(ctx context.Context, memberID, eventID string) error {
+	res, err := r.waitlist.DeleteOne(ctx, bson.D{{Key: "memberId", Value: memberID}, {Key: "eventId", Value: eventID}})
+	if err != nil {
+		return fmt.Errorf("retrait de la liste d'attente : %w", err)
+	}
+	if res.DeletedCount == 0 {
+		return ErrNotRegistered
+	}
+	return nil
+}
+
+// PopWaitlist retire et renvoie la demande la plus ancienne. findOneAndDelete est atomique :
+// deux appels simultanés ne peuvent pas recevoir la même demande.
+func (r *MongoRepository) PopWaitlist(ctx context.Context, eventID string) (WaitlistEntry, error) {
+	var doc waitlistDocument
+	err := r.waitlist.FindOneAndDelete(ctx,
+		bson.D{{Key: "eventId", Value: eventID}},
+		options.FindOneAndDelete().SetSort(bson.D{{Key: "joinedAt", Value: 1}}),
+	).Decode(&doc)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return WaitlistEntry{}, ErrWaitlistEmpty
+	}
+	if err != nil {
+		return WaitlistEntry{}, fmt.Errorf("lecture de la liste d'attente : %w", err)
+	}
+	return WaitlistEntry{MemberID: doc.MemberID, EventID: doc.EventID, JoinedAt: doc.JoinedAt.UTC()}, nil
+}
+
+// ListWaitlist renvoie les demandes d'un membre ; le rang compte les demandes plus anciennes.
+func (r *MongoRepository) ListWaitlist(ctx context.Context, memberID string) ([]Registration, error) {
+	cur, err := r.waitlist.Find(ctx, bson.D{{Key: "memberId", Value: memberID}},
+		options.Find().SetSort(bson.D{{Key: "joinedAt", Value: -1}}))
+	if err != nil {
+		return nil, fmt.Errorf("liste d'attente du membre : %w", err)
+	}
+	var docs []waitlistDocument
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, fmt.Errorf("liste d'attente du membre : %w", err)
+	}
+	out := make([]Registration, 0, len(docs))
+	for _, d := range docs {
+		ahead, err := r.waitlist.CountDocuments(ctx, bson.D{
+			{Key: "eventId", Value: d.EventID},
+			{Key: "joinedAt", Value: bson.D{{Key: "$lt", Value: d.JoinedAt}}},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("rang en liste d'attente : %w", err)
+		}
+		out = append(out, Registration{
+			MemberID: d.MemberID, EventID: d.EventID, RegisteredAt: d.JoinedAt.UTC(),
+			Status: StatusWaitlisted, Position: int(ahead) + 1,
+		})
+	}
+	return out, nil
 }

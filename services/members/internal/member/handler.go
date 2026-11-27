@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/selim38/agora/services/members/internal/httpx"
 )
@@ -42,6 +44,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /members", h.signUp)
 	mux.HandleFunc("POST /auth/login", h.login)
 	mux.HandleFunc("GET /events/{eventId}/seats", h.seats)
+	mux.HandleFunc("GET /seats", h.seatsBatch) // ?eventIds=a,b,c : une requête pour toute une page d'agenda
 
 	mux.HandleFunc("GET /me", h.auth.RequireMember(h.me))
 	mux.HandleFunc("GET /me/registrations", h.auth.RequireMember(h.listRegistrations))
@@ -79,13 +82,22 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) seats(w http.ResponseWriter, r *http.Request) {
-	eventID := r.PathValue("eventId")
-	taken, err := h.svc.SeatsTaken(r.Context(), eventID)
+	stats, err := h.svc.SeatStats(r.Context(), []string{r.PathValue("eventId")})
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"eventId": eventID, "taken": taken})
+	httpx.WriteJSON(w, http.StatusOK, stats[0])
+}
+
+func (h *Handler) seatsBatch(w http.ResponseWriter, r *http.Request) {
+	ids := strings.Split(r.URL.Query().Get("eventIds"), ",")
+	stats, err := h.svc.SeatStats(r.Context(), ids)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, stats)
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +122,8 @@ func (h *Handler) listRegistrations(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		EventID string `json:"eventId"`
+		EventID  string `json:"eventId"`
+		Waitlist bool   `json:"waitlist"` // si complet : rejoindre la liste d'attente plutôt qu'un refus
 	}
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, err.Error(), nil)
@@ -121,7 +134,7 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := h.memberID(r.Context())
-	reg, err := h.svc.Register(r.Context(), id, in.EventID)
+	reg, err := h.svc.Register(r.Context(), id, in.EventID, in.Waitlist)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -150,14 +163,19 @@ func (h *Handler) recommendations(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var verr *ValidationError
+	var limited *TooManyAttemptsError
 	switch {
+	case errors.As(err, &limited):
+		w.Header().Set("Retry-After", strconv.Itoa(int(limited.RetryAfter.Seconds())+1))
+		httpx.WriteError(w, http.StatusTooManyRequests, limited.Error(), nil)
 	case errors.As(err, &verr):
 		httpx.WriteError(w, http.StatusBadRequest, "données invalides", verr.Fields)
 	case errors.Is(err, ErrInvalidCredentials):
 		httpx.WriteError(w, http.StatusUnauthorized, err.Error(), nil)
 	case errors.Is(err, ErrEmailTaken):
 		httpx.WriteError(w, http.StatusConflict, err.Error(), map[string]string{"email": "déjà utilisée"})
-	case errors.Is(err, ErrEventPast), errors.Is(err, ErrEventFull), errors.Is(err, ErrAlreadyRegistered):
+	case errors.Is(err, ErrEventPast), errors.Is(err, ErrEventFull), errors.Is(err, ErrAlreadyRegistered),
+		errors.Is(err, ErrAlreadyWaitlisted):
 		httpx.WriteError(w, http.StatusConflict, err.Error(), nil)
 	case errors.Is(err, ErrEventNotFound), errors.Is(err, ErrNotRegistered),
 		errors.Is(err, ErrNotFound), errors.Is(err, ErrInvalidID):

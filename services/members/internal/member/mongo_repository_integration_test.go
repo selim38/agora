@@ -62,6 +62,16 @@ func runTests(m *testing.M, uri string) int {
 	return m.Run()
 }
 
+// taken lit le nombre de places prises pour un événement.
+func taken(t *testing.T, repo *MongoRepository, eventID string) int {
+	t.Helper()
+	st, err := repo.SeatStats(t.Context(), []string{eventID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st[0].Taken
+}
+
 func newMongoRepo(t *testing.T) *MongoRepository {
 	t.Helper()
 	if err := testDB.Drop(t.Context()); err != nil {
@@ -150,8 +160,8 @@ func TestMongoSeats(t *testing.T) {
 	repo := newMongoRepo(t)
 	ctx := t.Context()
 
-	if taken, err := repo.SeatsTaken(ctx, "e1"); err != nil || taken != 0 {
-		t.Fatalf("aucune réservation : %d, %v", taken, err)
+	if n := taken(t, repo, "e1"); n != 0 {
+		t.Fatalf("aucune réservation : %d", n)
 	}
 	for range 2 {
 		if err := repo.ReserveSeat(ctx, "e1", 2); err != nil {
@@ -164,16 +174,16 @@ func TestMongoSeats(t *testing.T) {
 	if err := repo.ReleaseSeat(ctx, "e1"); err != nil {
 		t.Fatal(err)
 	}
-	if taken, _ := repo.SeatsTaken(ctx, "e1"); taken != 1 {
-		t.Errorf("places prises = %d, attendu 1", taken)
+	if n := taken(t, repo, "e1"); n != 1 {
+		t.Errorf("places prises = %d, attendu 1", n)
 	}
 	for range 3 {
 		if err := repo.ReleaseSeat(ctx, "e1"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if taken, _ := repo.SeatsTaken(ctx, "e1"); taken != 0 {
-		t.Errorf("le compteur ne doit pas devenir négatif : %d", taken)
+	if n := taken(t, repo, "e1"); n != 0 {
+		t.Errorf("le compteur ne doit pas devenir négatif : %d", n)
 	}
 }
 
@@ -202,7 +212,109 @@ func TestMongoSeatsConcurrent(t *testing.T) {
 	if ok.Load() != capacity || full.Load() != attempts-capacity {
 		t.Errorf("%d réservations acceptées et %d refusées, attendu %d et %d", ok.Load(), full.Load(), capacity, attempts-capacity)
 	}
-	if taken, _ := repo.SeatsTaken(t.Context(), "concert"); taken != capacity {
-		t.Errorf("compteur = %d, attendu %d", taken, capacity)
+	if n := taken(t, repo, "concert"); n != capacity {
+		t.Errorf("compteur = %d, attendu %d", n, capacity)
+	}
+}
+
+func TestMongoWaitlist(t *testing.T) {
+	repo := newMongoRepo(t)
+	ctx := t.Context()
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+	for i, m := range []string{"m1", "m2", "m3"} {
+		if err := repo.JoinWaitlist(ctx, WaitlistEntry{MemberID: m, EventID: "e1", JoinedAt: t0.Add(time.Duration(i) * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.JoinWaitlist(ctx, WaitlistEntry{MemberID: "m1", EventID: "e1", JoinedAt: t0}); !errors.Is(err, ErrAlreadyWaitlisted) {
+		t.Errorf("doublon : %v", err)
+	}
+
+	regs, err := repo.ListWaitlist(ctx, "m3")
+	if err != nil || len(regs) != 1 || regs[0].Position != 3 || regs[0].Status != StatusWaitlisted {
+		t.Fatalf("rang de m3 = %+v, %v", regs, err)
+	}
+
+	first, err := repo.PopWaitlist(ctx, "e1")
+	if err != nil || first.MemberID != "m1" {
+		t.Fatalf("la plus ancienne demande d'abord : %+v, %v", first, err)
+	}
+	if regs, _ := repo.ListWaitlist(ctx, "m3"); regs[0].Position != 2 {
+		t.Errorf("m3 doit passer au rang 2 : %+v", regs)
+	}
+
+	if err := repo.LeaveWaitlist(ctx, "m2", "e1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.LeaveWaitlist(ctx, "m2", "e1"); !errors.Is(err, ErrNotRegistered) {
+		t.Errorf("second retrait : %v", err)
+	}
+	if _, err := repo.PopWaitlist(ctx, "e1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.PopWaitlist(ctx, "e1"); !errors.Is(err, ErrWaitlistEmpty) {
+		t.Errorf("liste vide : %v", err)
+	}
+}
+
+// TestMongoPopWaitlistConcurrent : 20 désinscriptions simultanées ne promeuvent jamais deux fois la même personne.
+func TestMongoPopWaitlistConcurrent(t *testing.T) {
+	repo := newMongoRepo(t)
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	for i := range 10 {
+		if err := repo.JoinWaitlist(t.Context(), WaitlistEntry{MemberID: fmt.Sprintf("m%d", i), EventID: "e1", JoinedAt: t0.Add(time.Duration(i) * time.Second)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var mu sync.Mutex
+	got := map[string]int{}
+	var empty atomic.Int32
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			e, err := repo.PopWaitlist(t.Context(), "e1")
+			if errors.Is(err, ErrWaitlistEmpty) {
+				empty.Add(1)
+				return
+			}
+			if err != nil {
+				t.Errorf("erreur inattendue : %v", err)
+				return
+			}
+			mu.Lock()
+			got[e.MemberID]++
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	if len(got) != 10 || empty.Load() != 10 {
+		t.Errorf("%d membres promus (attendu 10), %d appels sur liste vide (attendu 10)", len(got), empty.Load())
+	}
+	for m, n := range got {
+		if n != 1 {
+			t.Errorf("%s promu %d fois", m, n)
+		}
+	}
+}
+
+func TestMongoSeatStats(t *testing.T) {
+	repo := newMongoRepo(t)
+	ctx := t.Context()
+	for range 3 {
+		if err := repo.ReserveSeat(ctx, "e1", 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.JoinWaitlist(ctx, WaitlistEntry{MemberID: "m1", EventID: "e2", JoinedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := repo.SeatStats(ctx, []string{"e2", "e1", "inconnu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []SeatStats{{EventID: "e2", Taken: 0, Waitlist: 1}, {EventID: "e1", Taken: 3}, {EventID: "inconnu"}}
+	if len(stats) != 3 || stats[0] != want[0] || stats[1] != want[1] || stats[2] != want[2] {
+		t.Errorf("occupation = %+v, attendu %+v (dans l'ordre demandé)", stats, want)
 	}
 }

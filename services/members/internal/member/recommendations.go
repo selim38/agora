@@ -20,7 +20,7 @@ func (s *Service) Recommendations(ctx context.Context, memberID string) (Recomme
 	if err != nil {
 		return RecommendationResult{}, err
 	}
-	regs, err := s.repo.ListRegistrations(ctx, memberID)
+	regs, err := s.Registrations(ctx, memberID) // confirmées et en attente : on ne propose ni les unes ni les autres
 	if err != nil {
 		return RecommendationResult{}, err
 	}

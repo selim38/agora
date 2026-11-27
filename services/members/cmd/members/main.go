@@ -22,6 +22,7 @@ import (
 	"github.com/selim38/agora/services/members/internal/eventsclient"
 	"github.com/selim38/agora/services/members/internal/httpx"
 	"github.com/selim38/agora/services/members/internal/member"
+	"github.com/selim38/agora/services/members/internal/ratelimit"
 	"github.com/selim38/agora/services/members/internal/recommend"
 )
 
@@ -72,7 +73,9 @@ func run(logger *slog.Logger) error {
 
 	tokens := auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL, time.Now)
 	svc := member.NewService(repo, eventsclient.New(cfg.EventsAPIURL), tokens, time.Now, bcrypt.DefaultCost).
-		WithRecommender(newRecommender(cfg, logger))
+		WithRecommender(newRecommender(cfg, logger)).
+		// 5 échecs de connexion en 15 minutes bloquent le compte visé jusqu'à la fin de la fenêtre.
+		WithLoginLimiter(ratelimit.NewFailureLimiter(5, 15*time.Minute, time.Now))
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

@@ -26,6 +26,13 @@ func TestMain(m *testing.M) {
 
 func runWithMongo(m *testing.M) int {
 	ctx := context.Background()
+
+	// MONGO_TEST_URI permet de viser un MongoDB déjà lancé (installation locale, service de CI)
+	// au lieu de démarrer un conteneur. La base de test est supprimée et recréée par chaque test.
+	if uri := os.Getenv("MONGO_TEST_URI"); uri != "" {
+		return runTests(m, uri)
+	}
+
 	container, err := mongodb.Run(ctx, "mongo:8")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "démarrage de MongoDB impossible (Docker est-il lancé ?) : %v\n", err)
@@ -43,6 +50,10 @@ func runWithMongo(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	return runTests(m, uri)
+}
+
+func runTests(m *testing.M, uri string) int {
 	client, err := mongo.Connect(options.Client().ApplyURI(uri))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

@@ -62,6 +62,11 @@
   font-variation-settings: "wdth" 68;
 }
 
+/* Réserve la place de la barre de défilement : la mise en page ne saute pas d'une page courte à une page longue. */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   background: var(--salle);
   color: var(--encre);

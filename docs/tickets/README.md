@@ -26,6 +26,7 @@ ces questions à voix haute, le ticket n'est pas fini.
 | J2 | Service Go `members` (inscription, JWT, inscription à un événement) + pages Next.js | 4-5 jours |
 | J3 | Docker Compose, CI GitHub Actions, README avec schéma et décisions | 3 jours |
 | J4 | Bonus : recommandations par l'API Claude, déploiement AWS | 3-4 jours |
+| J5 | Approfondissement : liste d'attente, sécurité, traçage, identité visuelle | 3 jours |
 
 Le projet est terminé quand : `docker compose up` lance tout, la CI passe, les deux services sont
 testés, et un recruteur comprend le projet en 2 minutes grâce au README.
@@ -51,3 +52,9 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 015 | [README et décisions techniques](015-readme-adr.md) | J3 | Terminé |
 | 016 | [Recommandations par l'API Claude](016-recommandations.md) | J4 | Terminé |
 | 017 | [Déploiement AWS](017-aws.md) | J4 | À faire |
+| 018 | [Liste d'attente et promotion automatique](018-liste-attente.md) | J5 | Terminé |
+| 019 | [Limite de tentatives de connexion](019-limite-connexion.md) | J5 | Terminé |
+| 020 | [Refonte visuelle : le plan de salle](020-refonte-visuelle.md) | J5 | Terminé |
+| 021 | [Export vers l'agenda (.ics)](021-export-ics.md) | J5 | Terminé |
+| 022 | [Traçage distribué OpenTelemetry](022-tracage.md) | J5 | Terminé |
+| 023 | [Données de démonstration réalistes](023-demo.md) | J5 | Terminé |

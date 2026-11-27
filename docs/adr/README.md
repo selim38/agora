@@ -11,3 +11,5 @@ Un ADR (*Architecture Decision Record*) consigne une décision structurante : le
 | [005](005-jwt.md) | Authentification par JWT signé HS256 | Acceptée |
 | [006](006-recommandations-llm.md) | Recommandations par LLM avec repli local | Acceptée |
 | [007](007-strategie-de-tests.md) | Stratégie de tests | Acceptée |
+| [008](008-tracage-distribue.md) | Traçage distribué avec OpenTelemetry | Acceptée |
+| [009](009-liste-attente.md) | Liste d'attente et promotion automatique | Acceptée |

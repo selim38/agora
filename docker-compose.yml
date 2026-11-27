@@ -6,6 +6,10 @@
 # Port déjà pris sur la machine ? Exemple : EVENTS_PORT=18081 docker compose up --build
 name: agora
 
+# Traçage distribué : chaque service envoie ses spans à Jaeger (OTLP). Interface : http://localhost:16686
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+
 x-events-env: &events-env
   MONGO_URI: mongodb://mongo:27017
   MONGO_DB: agora_events
@@ -36,7 +40,7 @@ services:
     build: ./services/events
     image: agora/events:local
     environment:
-      <<: *events-env
+      <<: [*events-env, *otel-env]
       PORT: "8081"
     ports:
       - "127.0.0.1:${EVENTS_PORT:-8081}:8081" # API exposées à la machine seulement, pas au réseau local
@@ -59,7 +63,7 @@ services:
     build: ./services/members
     image: agora/members:local
     environment:
-      <<: *members-env
+      <<: [*members-env, *otel-env]
       PORT: "8082"
     ports:
       - "127.0.0.1:${MEMBERS_PORT:-8082}:8082"
@@ -85,6 +89,7 @@ services:
     build: ./web
     image: agora/web:local
     environment:
+      <<: *otel-env
       EVENTS_API_URL: http://events:8081
       MEMBERS_API_URL: http://members:8082
       COOKIE_SECURE: "false" # HTTP en local ; en production derrière HTTPS, laisser la valeur par défaut
@@ -95,6 +100,12 @@ services:
         condition: service_completed_successfully
       members-seed:
         condition: service_completed_successfully
+
+  # Jaeger reçoit les traces (OTLP sur 4318) et les affiche. Données en mémoire : perdues à l'arrêt.
+  jaeger:
+    image: jaegertracing/jaeger:2.14.0
+    ports:
+      - "127.0.0.1:${JAEGER_PORT:-16686}:16686"
 
 volumes:
   mongo-data:

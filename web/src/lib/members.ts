@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { getToken } from "./session";
 
 // Accès au service Go « members », uniquement côté serveur.
@@ -68,6 +69,11 @@ async function call<T>(
   return { ok: true, data: payload as T };
 }
 
+/** Lectures dédupliquées par requête (même raison que dans events.ts). */
+const get = cache(<T,>(path: string, token?: string, timeoutMs?: number) =>
+  call<T>("GET", path, { token, timeoutMs }),
+);
+
 export type SignUpInput = {
   email: string;
   password: string;
@@ -86,11 +92,11 @@ export const login = (email: string, password: string) =>
 export async function getCurrentMember(): Promise<{ member: Member; token: string } | null> {
   const token = await getToken();
   if (!token) return null;
-  const res = await call<Member>("GET", "/me", { token });
+  const res = await get<Member>("/me", token);
   return res.ok ? { member: res.data, token } : null;
 }
 
-export const getRegistrations = (token: string) => call<Registration[]>("GET", "/me/registrations", { token });
+export const getRegistrations = (token: string) => get<Registration[]>("/me/registrations", token);
 
 /** Inscription ; avec waitlist, un événement complet place le membre en liste d'attente. */
 export const registerToEvent = (token: string, eventId: string, waitlist = false) =>
@@ -101,11 +107,11 @@ export const unregisterFromEvent = (token: string, eventId: string) =>
 
 /** Les recommandations peuvent passer par un LLM : délai plus long. */
 export const getRecommendations = (token: string) =>
-  call<Recommendations>("GET", "/me/recommendations", { token, timeoutMs: 25000 });
+  get<Recommendations>("/me/recommendations", token, 25000);
 
 /** Occupation de plusieurs événements en une requête ; carte vide si le service ne répond pas. */
 export async function getSeatStats(eventIds: string[]): Promise<Map<string, SeatStats>> {
   if (eventIds.length === 0) return new Map();
-  const res = await call<SeatStats[]>("GET", `/seats?eventIds=${eventIds.map(encodeURIComponent).join(",")}`);
+  const res = await get<SeatStats[]>(`/seats?eventIds=${eventIds.map(encodeURIComponent).join(",")}`);
   return new Map(res.ok ? res.data.map((s) => [s.eventId, s]) : []);
 }

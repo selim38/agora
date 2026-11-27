@@ -2,9 +2,11 @@
 
 [![CI](https://github.com/selim38/agora/actions/workflows/ci.yml/badge.svg)](https://github.com/selim38/agora/actions/workflows/ci.yml)
 
-**Plateforme d'événements business pour un réseau de membres** : agenda des conférences, ateliers et afterworks, inscription des membres, réservation de places, recommandations personnalisées par IA.
+**Plateforme d'événements business pour un réseau de membres** : agenda des conférences, ateliers et afterworks, réservation de places, liste d'attente avec promotion automatique, recommandations personnalisées par IA.
 
-Projet personnel de démonstration, construit comme un produit réel : deux microservices **Go**, un frontend **Next.js 16** (App Router, TypeScript), **MongoDB**, **Docker Compose**, **CI GitHub Actions**, et l'**API Claude** pour les recommandations. Toutes les données sont fictives.
+Projet personnel de démonstration, construit comme un produit réel : deux microservices **Go**, un frontend **Next.js 16** (App Router, TypeScript), **MongoDB**, **Docker Compose**, **CI GitHub Actions**, traçage distribué **OpenTelemetry** et l'**API Claude** pour les recommandations. Toutes les données sont fictives.
+
+![Accueil d'Agora : le plan de salle du prochain événement se remplit](docs/captures/accueil.png)
 
 ---
 
@@ -12,10 +14,11 @@ Projet personnel de démonstration, construit comme un produit réel : deux micr
 
 | | |
 |---|---|
-| **Ce que fait l'application** | Un visiteur consulte l'agenda et le filtre par thème. Un membre crée son compte, s'inscrit à un événement dans la limite des places, retrouve ses inscriptions et reçoit 3 suggestions argumentées. |
+| **Ce que fait l'application** | Un visiteur consulte l'agenda et le filtre par thème. Un membre crée son compte, réserve une place sur le plan de salle, rejoint la liste d'attente si c'est complet (et récupère automatiquement une place libérée), exporte l'événement vers son agenda et reçoit 3 suggestions argumentées. |
 | **Architecture** | 2 services Go indépendants (chacun sa base) + un frontend Next.js qui sert de *Backend for Frontend*. Le navigateur ne parle jamais directement aux services. |
 | **Qualité** | Tests unitaires (fakes en mémoire), tests d'intégration sur un vrai MongoDB (testcontainers), tests HTTP de chaque route, test de bout en bout dans la CI, linters stricts. |
-| **Points techniques à regarder** | Réservation de place atomique sous concurrence ([test](services/members/internal/member/mongo_repository_integration_test.go)), JWT durci ([auth](services/members/internal/auth/token.go)), LLM avec sortie JSON contrainte et repli automatique ([recommend](services/members/internal/recommend/claude.go)), Server Components + Suspense ([web](web/src/app/evenements/page.tsx)). |
+| **Points techniques à regarder** | Réservation de place et promotion depuis la liste d'attente atomiques sous concurrence ([tests](services/members/internal/member/mongo_repository_integration_test.go)), JWT durci et limite de tentatives ([auth](services/members/internal/auth/token.go), [ratelimit](services/members/internal/ratelimit/ratelimit.go)), traçage de Next.js à MongoDB ([telemetry](services/members/internal/telemetry/telemetry.go)), LLM avec sortie JSON contrainte et repli automatique ([recommend](services/members/internal/recommend/claude.go)), Server Components + Suspense ([web](web/src/app/evenements/page.tsx)). |
+| **Interface** | Une identité construite sur le sujet : le plan de salle, qui se remplit sous vos yeux ([design](docs/design.md)). |
 | **Décisions** | Chaque choix structurant est expliqué dans [docs/adr](docs/adr). |
 
 ## Lancer le projet
@@ -28,9 +31,13 @@ docker compose up --build
 
 Puis ouvrir **http://localhost:3000**. Compte de démonstration : `demo@agora.test` / `agora-demo-2026`.
 
-Les données de démonstration (15 événements, 1 membre) sont créées automatiquement au premier lancement. Pour activer les recommandations par l'API Claude, copier `.env.example` en `.env` et renseigner `ANTHROPIC_API_KEY` ; sans clé, un algorithme local prend le relais.
+Les données de démonstration (15 événements, 160 participants fictifs, des salles plus ou moins pleines dont une complète avec liste d'attente) sont créées automatiquement au premier lancement. Les traces des requêtes sont visibles dans Jaeger sur **http://localhost:16686**. Pour activer les recommandations par l'API Claude, copier `.env.example` en `.env` et renseigner `ANTHROPIC_API_KEY` ; sans clé, un algorithme local prend le relais.
 
 Vérifier que tout répond de bout en bout : `./scripts/smoke-test.sh`. Un port déjà pris ? `EVENTS_PORT=18081 docker compose up --build` (voir `.env.example`). Les autres commandes : `make help`.
+
+| Page d'un événement, place réservée | Espace membre |
+|---|---|
+| ![Page d'un événement : plan de salle avec la place du membre en jaune](docs/captures/evenement.png) | ![Espace membre : badge, places réservées, rang en liste d'attente, recommandations](docs/captures/mon-espace.png) |
 
 ## Architecture
 
@@ -43,13 +50,15 @@ flowchart LR
   M -.->|facultatif| C["API Claude"]
   E --> DE[("MongoDB<br/>agora_events")]
   M --> DM[("MongoDB<br/>agora_members")]
+  W & E & M -.->|traces OTLP| J["Jaeger"]
 ```
 
 | Composant | Rôle | Stack |
 |---|---|---|
 | [`services/events`](services/events) | Agenda : CRUD des événements, filtres « à venir » et par thème. Écriture protégée par clé d'administration. | Go 1.27, `net/http`, driver MongoDB v2 |
-| [`services/members`](services/members) | Comptes, connexion (JWT), inscriptions et places, recommandations. Appelle `events` en HTTP. | Go 1.27, bcrypt, golang-jwt, SDK Claude |
+| [`services/members`](services/members) | Comptes, connexion (JWT, limite de tentatives), inscriptions, places et liste d'attente, recommandations. Appelle `events` en HTTP. | Go 1.27, bcrypt, golang-jwt, SDK Claude |
 | [`web`](web) | Interface et BFF : appelle les services côté serveur, garde le jeton dans un cookie httpOnly. | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
+| Jaeger | Reçoit et affiche les traces OpenTelemetry des trois composants. | Jaeger 2 |
 
 ### Parcours d'une inscription à un événement
 
@@ -68,12 +77,19 @@ sequenceDiagram
   M->>DB: taken + 1 si taken < capacité (opération atomique)
   alt événement complet
     M->>DB: supprime l'inscription (compensation)
-    M-->>W: 409 « cet événement est complet »
+    M->>DB: ajoute la demande en liste d'attente
+    M-->>W: 201, liste d'attente, rang n
   else place obtenue
     M-->>W: 201
   end
   W-->>U: page rafraîchie (refresh())
 ```
+
+### Une requête suivie de bout en bout
+
+Chaque page produit une trace qui traverse les trois composants jusqu'à MongoDB. Ci-dessous, « Mon espace » : `web` appelle `members`, qui rappelle `events` pour calculer les recommandations. C'est cette vue qui a révélé un appel en double sur l'accueil (le délai d'expiration des `fetch` désactivait leur déduplication), corrigé dans [`web/src/lib/events.ts`](web/src/lib/events.ts).
+
+![Trace Jaeger de la page Mon espace : web, members, events et MongoDB](docs/captures/trace-jaeger.png)
 
 ## API
 
@@ -97,12 +113,13 @@ sequenceDiagram
 | Méthode | Route | Description |
 |---|---|---|
 | POST | `/members` | Création de compte → 201 + jeton |
-| POST | `/auth/login` | Connexion → jeton (même erreur si e-mail inconnu ou mot de passe faux) |
+| POST | `/auth/login` | Connexion → jeton (même erreur si e-mail inconnu ou mot de passe faux ; 429 après 5 échecs en 15 min) |
 | GET | `/me` | Profil (Bearer) |
-| GET / POST | `/me/registrations` | Mes inscriptions / s'inscrire (409 si complet, déjà inscrit ou passé) |
-| DELETE | `/me/registrations/{eventId}` | Se désinscrire → 204 |
+| GET / POST | `/me/registrations` | Mes places et demandes en attente / s'inscrire (`"waitlist": true` pour rejoindre la liste si complet) |
+| DELETE | `/me/registrations/{eventId}` | Libérer sa place (promeut la plus ancienne demande) ou quitter la liste → 204 |
 | GET | `/me/recommendations` | 3 événements suggérés, avec la raison et la source (`claude` ou `local`) |
-| GET | `/events/{eventId}/seats` | Places prises |
+| GET | `/events/{eventId}/seats` | Places prises et longueur de la liste d'attente |
+| GET | `/seats?eventIds=a,b,c` | Occupation de plusieurs événements en une requête |
 
 </details>
 
@@ -120,9 +137,10 @@ make lint               # golangci-lint, ESLint, TypeScript
 |---|---|---|
 | Unitaire | `testing`, fakes en mémoire, tests *table-driven* | Règles métier : validation, normalisation, inscription, compensation, sécurité du login |
 | HTTP | `net/http/httptest` | Chaque route, chaque code de statut, aucune fuite du hash ni des erreurs internes |
-| Intégration | testcontainers + `mongo:8` | Requêtes, tri, index uniques, réservation de places sous 50 requêtes concurrentes |
+| Intégration | testcontainers + `mongo:8` | Requêtes, tri, index uniques, réservation de places sous 50 requêtes concurrentes, promotion depuis la liste d'attente sous 20 retraits simultanés |
+| Traçage | `tracetest` d'OpenTelemetry | Nom des spans par route, reprise d'une trace entrante, spans MongoDB en succès et en erreur |
 | Client externe | faux serveurs `httptest` | Client `events` (délais, pannes) et SDK Claude (refus, 429, JSON invalide → repli) |
-| Frontend | Vitest | Dates en fuseau de Luxembourg, regroupement par mois, protection contre les redirections ouvertes |
+| Frontend | Vitest | Plan de salle, dates et heures à la française, fichier .ics conforme, protection contre les redirections ouvertes |
 | Bout en bout | Docker Compose + [smoke-test](scripts/smoke-test.sh) | La plateforme complète démarre et le parcours membre fonctionne |
 
 ## Décisions techniques
@@ -136,6 +154,8 @@ make lint               # golangci-lint, ESLint, TypeScript
 | [005](docs/adr/005-jwt.md) | Authentification par JWT signé HS256 |
 | [006](docs/adr/006-recommandations-llm.md) | Recommandations par LLM avec repli local |
 | [007](docs/adr/007-strategie-de-tests.md) | Stratégie de tests |
+| [008](docs/adr/008-tracage-distribue.md) | Traçage distribué avec OpenTelemetry |
+| [009](docs/adr/009-liste-attente.md) | Liste d'attente et promotion automatique |
 
 ## Méthode de travail
 
@@ -146,10 +166,11 @@ Le projet a avancé par jalons et par tickets ([docs/tickets](docs/tickets)), un
 Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 
 - **Révocation des jetons** : un JWT reste valide jusqu'à son expiration (24 h). Il faudrait des jetons courts et un jeton de rafraîchissement révocable ([ADR 005](docs/adr/005-jwt.md)).
-- **Limitation du débit** sur `/auth/login` contre les attaques par force brute : à placer dans la passerelle ou le load balancer.
+- **Limite de tentatives partagée** : elle est en mémoire, donc propre à chaque instance de `members`. Avec plusieurs instances, il faudrait Redis.
 - **Administration** : la création d'événements passe par l'API (`X-Admin-Key`), sans interface dédiée.
-- **Observabilité** : journaux JSON structurés seulement ; pas encore de traces distribuées (OpenTelemetry).
-- **Messages asynchrones** : la suppression d'un événement ne prévient pas `members`. Une file de messages (SQS, NATS) découplerait les services.
+- **Notifications** : un membre promu depuis la liste d'attente n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md)).
+- **Métriques** : les traces sont là, pas encore les métriques (Prometheus) ni les alertes.
+- **Appels groupés** : « Mon espace » demande chaque événement à `events` séparément (visible dans la trace). Une route `GET /events?ids=…`, sur le modèle de `GET /seats`, les regrouperait en un appel.
 
 ## Structure
 

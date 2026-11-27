@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { Bandeau } from "@/components/bandeau";
 import { SeatMap } from "@/components/seat-map";
 
 export default function NotFound() {
   return (
-    <div className="grid items-center gap-12 py-8 lg:grid-cols-2">
+    <Bandeau className="grid items-center gap-12 lg:grid-cols-2 lg:pb-24">
       <div>
         <h1 className="largeur-etendue text-[clamp(2.4rem,5vw,3.8rem)] font-extrabold leading-none tracking-tight">
           Cette salle est vide.
@@ -18,9 +19,9 @@ export default function NotFound() {
           Voir l&apos;agenda
         </Link>
       </div>
-      <div className="flex justify-center rounded-md bg-papier p-8 ring-1 ring-ligne">
-        <SeatMap capacity={48} taken={0} seed="404" size="lg" />
+      <div className="flex justify-center">
+        <SeatMap capacity={48} taken={0} seed="404" size="xl" />
       </div>
-    </div>
+    </Bandeau>
   );
 }

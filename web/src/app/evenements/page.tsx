@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { Bandeau, Contenu } from "@/components/bandeau";
 import { EventRow, EventRowSkeleton } from "@/components/event-row";
 import { getEvents, type AgoraEvent } from "@/lib/events";
 import { groupByMonth } from "@/lib/format";
@@ -8,58 +9,66 @@ import { getSeatStats } from "@/lib/members";
 
 export const metadata: Metadata = { title: "Agenda" };
 
+type SearchParams = PageProps<"/evenements">["searchParams"];
+
 export default function EventsPage({ searchParams }: PageProps<"/evenements">) {
   return (
-    <div>
-      <h1 className="largeur-etendue text-[clamp(2.4rem,5vw,3.8rem)] font-extrabold leading-none tracking-tight">Agenda</h1>
-      <p className="mt-4 max-w-xl text-lg text-brume">Tous les événements à venir, du plus proche au plus lointain.</p>
-      {/* searchParams et les données sont lus à la requête : tout ce qui en dépend attend derrière Suspense. */}
-      <Suspense fallback={<ListFallback />}>
-        <EventsList searchParams={searchParams} />
-      </Suspense>
-    </div>
+    <>
+      <Bandeau>
+        <h1 className="largeur-etendue text-[clamp(2.4rem,5vw,3.8rem)] font-extrabold leading-none tracking-tight">Agenda</h1>
+        <p className="mt-4 max-w-xl text-lg text-brume">Tous les événements à venir, du plus proche au plus lointain.</p>
+        {/* searchParams et les données sont lus à la requête : tout ce qui en dépend attend derrière Suspense.
+            Le filtre et la liste demandent le même agenda : getEvents est dédupliqué, un seul appel part. */}
+        <Suspense fallback={<FilterFallback />}>
+          <ThemeFilterForRequest searchParams={searchParams} />
+        </Suspense>
+      </Bandeau>
+      <Contenu>
+        <Suspense fallback={<ListFallback />}>
+          <EventsList searchParams={searchParams} />
+        </Suspense>
+      </Contenu>
+    </>
   );
 }
 
-async function EventsList({ searchParams }: { searchParams: PageProps<"/evenements">["searchParams"] }) {
-  const { theme: raw } = await searchParams;
-  const theme = typeof raw === "string" ? raw : undefined;
+async function activeTheme(searchParams: SearchParams): Promise<string | undefined> {
+  const { theme } = await searchParams;
+  return typeof theme === "string" ? theme : undefined;
+}
 
-  // Deux appels en parallèle au service events : tout l'agenda (pour les thèmes) et la liste filtrée.
-  const [all, filtered] = await Promise.all([
-    getEvents({ upcoming: true }),
-    theme ? getEvents({ upcoming: true, tag: theme }) : null,
-  ]);
-  const events = filtered ?? all;
+async function ThemeFilterForRequest({ searchParams }: { searchParams: SearchParams }) {
+  const [theme, all] = await Promise.all([activeTheme(searchParams), getEvents({ upcoming: true })]);
+  return <ThemeFilter events={all} active={theme} />;
+}
+
+async function EventsList({ searchParams }: { searchParams: SearchParams }) {
+  const theme = await activeTheme(searchParams);
+  const events = await getEvents({ upcoming: true, tag: theme });
   // Une seule requête au service members pour les places de toute la page (pas une par événement).
   const stats = await getSeatStats(events.map((e) => e.id));
   const groups = groupByMonth(events);
 
-  return (
-    <>
-      <ThemeFilter events={all} active={theme} />
-      {groups.length === 0 ? (
-        <p className="mt-12 border-t border-ligne pt-6 text-brume">
-          Aucun événement à venir sur ce thème.{" "}
-          <Link href="/evenements" className="font-medium text-encre underline underline-offset-4">
-            Voir tout l&apos;agenda
-          </Link>
-        </p>
-      ) : (
-        groups.map((group) => (
-          <section key={group.key} aria-labelledby={`mois-${group.key}`} className="mt-14">
-            <h2 id={`mois-${group.key}`} className="largeur-semi mb-2 text-xl font-bold">
-              {group.label}
-            </h2>
-            <div className="border-b border-ligne">
-              {group.items.map((event) => (
-                <EventRow key={event.id} event={event} stats={stats.get(event.id)} />
-              ))}
-            </div>
-          </section>
-        ))
-      )}
-    </>
+  return groups.length === 0 ? (
+    <p className="border-t border-ligne pt-6 text-brume">
+      Aucun événement à venir sur ce thème.{" "}
+      <Link href="/evenements" className="font-medium text-encre underline underline-offset-4">
+        Voir tout l&apos;agenda
+      </Link>
+    </p>
+  ) : (
+    groups.map((group) => (
+      <section key={group.key} aria-labelledby={`mois-${group.key}`} className="mt-14 first:mt-0">
+        <h2 id={`mois-${group.key}`} className="largeur-semi mb-2 text-xl font-bold">
+          {group.label}
+        </h2>
+        <div className="border-b border-ligne">
+          {group.items.map((event) => (
+            <EventRow key={event.id} event={event} stats={stats.get(event.id)} />
+          ))}
+        </div>
+      </section>
+    ))
   );
 }
 
@@ -70,7 +79,7 @@ function ThemeFilter({ events, active }: { events: AgoraEvent[]; active?: string
   const themes = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], "fr"));
   const base = "inline-flex items-baseline gap-1.5 rounded-sm px-3 py-1.5 text-sm ring-1";
   const on = "bg-encre text-salle ring-encre";
-  const off = "bg-papier ring-ligne hover:ring-encre";
+  const off = "ring-ligne hover:ring-encre";
 
   return (
     <nav aria-label="Filtrer par thème" className="-mx-4 mt-8 sm:mx-0">
@@ -97,9 +106,13 @@ function ThemeFilter({ events, active }: { events: AgoraEvent[]; active?: string
   );
 }
 
+function FilterFallback() {
+  return <div aria-hidden="true" className="mt-8 h-8 w-full max-w-2xl animate-pulse rounded-sm bg-ligne/30" />;
+}
+
 function ListFallback() {
   return (
-    <div className="mt-14">
+    <div>
       <EventRowSkeleton />
       <EventRowSkeleton />
       <EventRowSkeleton />

@@ -27,6 +27,7 @@ ces questions à voix haute, le ticket n'est pas fini.
 | J3 | Docker Compose, CI GitHub Actions, README avec schéma et décisions | 3 jours |
 | J4 | Bonus : recommandations par l'API Claude, déploiement AWS | 3-4 jours |
 | J5 | Approfondissement : liste d'attente, sécurité, traçage, identité visuelle | 3 jours |
+| J6 | Lever les [limites assumées](../../README.md#limites-assumées) du README, une par ticket | en continu |
 
 Le projet est terminé quand : `docker compose up` lance tout, la CI passe, les deux services sont
 testés, et un recruteur comprend le projet en 2 minutes grâce au README.
@@ -58,3 +59,12 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 021 | [Export vers l'agenda (.ics)](021-export-ics.md) | J5 | Terminé |
 | 022 | [Traçage distribué OpenTelemetry](022-tracage.md) | J5 | Terminé |
 | 023 | [Données de démonstration réalistes](023-demo.md) | J5 | Terminé |
+| 024 | Conventions communes à mes trois projets ([CONTRIBUTING](../../CONTRIBUTING.md)) | J6 | Terminé |
+| 025 | Route groupée `GET /events?ids=…` pour « Mon espace » | J6 | À faire |
+| 026 | Métriques Prometheus des deux services | J6 | À faire |
+| 027 | Jetons courts et jeton de rafraîchissement révocable | J6 | À faire |
+| 028 | Événement « place attribuée » et service de notifications | J6 | À faire |
+| 029 | Limite de tentatives partagée entre instances (Redis) | J6 | À faire |
+| 030 | Interface d'administration des événements | J6 | À faire |
+
+Le détail d'un ticket J6 est écrit dans `NNN-nom.md` au moment où il passe « En cours ».

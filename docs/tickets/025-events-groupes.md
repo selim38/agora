@@ -1,7 +1,7 @@
 # 025 · Lecture groupée `GET /events?ids=…`
 
 - **Jalon** : J6
-- **Statut** : En cours
+- **Statut** : Terminé
 
 ## Besoin
 « Mon espace » affiche les événements réservés et les événements recommandés. Le service `members`

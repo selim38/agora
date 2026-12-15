@@ -99,6 +99,7 @@ Chaque page produit une trace qui traverse les trois composants jusqu'à MongoDB
 | Méthode | Route | Description |
 |---|---|---|
 | GET | `/events?upcoming=true&tag=finance` | Liste triée par date |
+| GET | `/events?ids=a,b,c` | Plusieurs événements en une requête (50 au plus ; un identifiant inconnu est ignoré, un identifiant mal formé renvoie 400) |
 | GET | `/events/{id}` | Détail (404 si absent, 400 si identifiant invalide) |
 | POST | `/events` | Création (en-tête `X-Admin-Key`) → 201 + `Location` |
 | PUT | `/events/{id}` | Modification (`X-Admin-Key`) |
@@ -140,7 +141,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | Intégration | testcontainers + `mongo:8` | Requêtes, tri, index uniques, réservation de places sous 50 requêtes concurrentes, promotion depuis la liste d'attente sous 20 retraits simultanés |
 | Traçage | `tracetest` d'OpenTelemetry | Nom des spans par route, reprise d'une trace entrante, spans MongoDB en succès et en erreur |
 | Client externe | faux serveurs `httptest` | Client `events` (délais, pannes) et SDK Claude (refus, 429, JSON invalide → repli) |
-| Frontend | Vitest | Plan de salle, dates et heures à la française, fichier .ics conforme, protection contre les redirections ouvertes |
+| Frontend | Vitest | Plan de salle, dates et heures à la française, fichier .ics conforme, protection contre les redirections ouvertes, lecture groupée des événements en un appel |
 | Bout en bout | Docker Compose + [smoke-test](scripts/smoke-test.sh) | La plateforme complète démarre et le parcours membre fonctionne |
 
 ## Décisions techniques
@@ -170,7 +171,6 @@ Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 - **Administration** : la création d'événements passe par l'API (`X-Admin-Key`), sans interface dédiée.
 - **Notifications** : un membre promu depuis la liste d'attente n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md)).
 - **Métriques** : les traces sont là, pas encore les métriques (Prometheus) ni les alertes.
-- **Appels groupés** : « Mon espace » demande chaque événement à `events` séparément (visible dans la trace). Une route `GET /events?ids=…`, sur le modèle de `GET /seats`, les regrouperait en un appel.
 
 ## Structure
 

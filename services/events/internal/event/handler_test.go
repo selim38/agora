@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,6 +148,36 @@ func TestHandlerListAndGet(t *testing.T) {
 		raw := decode[json.RawMessage](t, resp)
 		if string(bytes.TrimSpace(raw)) != "[]" {
 			t.Errorf("corps = %s, attendu []", raw)
+		}
+	})
+
+	t.Run("lecture groupée par identifiants", func(t *testing.T) {
+		resp := doRequest(t, http.MethodGet, srv.URL+"/events?ids="+upcoming.ID+",000000000000000000000099", nil, false)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("statut = %d", resp.StatusCode)
+		}
+		if got := decode[[]Event](t, resp); len(got) != 1 || got[0].ID != upcoming.ID {
+			t.Errorf("résultat inattendu : %+v", got)
+		}
+	})
+
+	t.Run("400 si un identifiant de la liste est invalide ou vide", func(t *testing.T) {
+		for _, ids := range []string{"pas-un-id", upcoming.ID + ",", ""} {
+			resp := doRequest(t, http.MethodGet, srv.URL+"/events?ids="+ids, nil, false)
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Errorf("ids=%q : statut = %d, attendu 400", ids, resp.StatusCode)
+			}
+		}
+	})
+
+	t.Run("400 au-delà de 50 identifiants, champ ids signalé", func(t *testing.T) {
+		ids := strings.Repeat(upcoming.ID+",", MaxIDs) + upcoming.ID
+		resp := doRequest(t, http.MethodGet, srv.URL+"/events?ids="+ids, nil, false)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("statut = %d, attendu 400", resp.StatusCode)
+		}
+		if body := decode[httpx.ErrorBody](t, resp); body.Fields["ids"] == "" {
+			t.Errorf("le champ ids devrait être signalé : %+v", body)
 		}
 	})
 

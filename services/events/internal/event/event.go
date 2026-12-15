@@ -42,6 +42,7 @@ type Input struct {
 type ListFilter struct {
 	From time.Time // si non nul : seulement les événements qui commencent à partir de cette date
 	Tag  string    // si non vide : seulement les événements portant ce tag
+	IDs  []string  // si non nil : seulement ces événements ; un identifiant inconnu est ignoré
 }
 
 // Erreurs métier. Les couches supérieures les reconnaissent avec errors.Is, sans connaître MongoDB.

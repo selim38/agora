@@ -116,18 +116,21 @@ func TestCreateSetsServerFieldsAndNormalizes(t *testing.T) {
 func TestList(t *testing.T) {
 	svc, _ := newTestService()
 	ctx := context.Background()
-	mk := func(title string, offset time.Duration, tags ...string) {
+	mk := func(title string, offset time.Duration, tags ...string) string {
 		in := validInput()
 		in.Title, in.Tags = title, tags
 		in.StartsAt = fixedNow.Add(offset)
 		in.EndsAt = in.StartsAt.Add(time.Hour)
-		if _, err := svc.Create(ctx, in); err != nil {
+		e, err := svc.Create(ctx, in)
+		if err != nil {
 			t.Fatal(err)
 		}
+		return e.ID
 	}
-	mk("Passé", -72*time.Hour, "tech")
-	mk("Dans une semaine", 7*24*time.Hour, "finance")
-	mk("Demain", 24*time.Hour, "tech")
+	past := mk("Passé", -72*time.Hour, "tech")
+	nextWeek := mk("Dans une semaine", 7*24*time.Hour, "finance")
+	tomorrow := mk("Demain", 24*time.Hour, "tech")
+	const unknown = "000000000000000000000099"
 
 	tests := []struct {
 		name  string
@@ -139,6 +142,10 @@ func TestList(t *testing.T) {
 		{name: "par tag, insensible à la casse", query: ListQuery{Tag: " TECH "}, want: []string{"Passé", "Demain"}},
 		{name: "à venir et par tag", query: ListQuery{UpcomingOnly: true, Tag: "tech"}, want: []string{"Demain"}},
 		{name: "tag inconnu", query: ListQuery{Tag: "sport"}, want: []string{}},
+		{name: "par identifiants, triés par date et non dans l'ordre demandé", query: ListQuery{IDs: []string{nextWeek, past}}, want: []string{"Passé", "Dans une semaine"}},
+		{name: "identifiant inconnu ignoré", query: ListQuery{IDs: []string{tomorrow, unknown}}, want: []string{"Demain"}},
+		{name: "identifiant en double compté une fois", query: ListQuery{IDs: []string{tomorrow, tomorrow}}, want: []string{"Demain"}},
+		{name: "par identifiants et à venir", query: ListQuery{IDs: []string{past, tomorrow}, UpcomingOnly: true}, want: []string{"Demain"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -155,6 +162,32 @@ func TestList(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestListByIDsRejectsBadRequests(t *testing.T) {
+	svc, _ := newTestService()
+	ctx := context.Background()
+
+	t.Run("identifiant mal formé", func(t *testing.T) {
+		if _, err := svc.List(ctx, ListQuery{IDs: []string{"pas-un-id"}}); !errors.Is(err, ErrInvalidID) {
+			t.Errorf("erreur = %v, ErrInvalidID attendue", err)
+		}
+	})
+
+	t.Run("plus de 50 identifiants", func(t *testing.T) {
+		ids := slices.Repeat([]string{"000000000000000000000001"}, MaxIDs+1)
+		var verr *ValidationError
+		if _, err := svc.List(ctx, ListQuery{IDs: ids}); !errors.As(err, &verr) || verr.Fields["ids"] == "" {
+			t.Errorf("erreur = %v, ValidationError sur ids attendue", err)
+		}
+	})
+
+	t.Run("50 identifiants acceptés", func(t *testing.T) {
+		ids := slices.Repeat([]string{"000000000000000000000001"}, MaxIDs)
+		if _, err := svc.List(ctx, ListQuery{IDs: ids}); err != nil {
+			t.Errorf("erreur inattendue : %v", err)
+		}
+	})
 }
 
 func TestUpdate(t *testing.T) {

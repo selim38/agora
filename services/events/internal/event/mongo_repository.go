@@ -116,6 +116,17 @@ func (r *MongoRepository) List(ctx context.Context, f ListFilter) ([]Event, erro
 	if f.Tag != "" {
 		filter = append(filter, bson.E{Key: "tags", Value: f.Tag})
 	}
+	if f.IDs != nil {
+		oids := make([]bson.ObjectID, 0, len(f.IDs))
+		for _, id := range f.IDs {
+			oid, err := parseID(id)
+			if err != nil {
+				return nil, err
+			}
+			oids = append(oids, oid)
+		}
+		filter = append(filter, bson.E{Key: "_id", Value: bson.D{{Key: "$in", Value: oids}}})
+	}
 	opts := options.Find().SetSort(bson.D{{Key: "startsAt", Value: 1}})
 
 	cur, err := r.coll.Find(ctx, filter, opts)

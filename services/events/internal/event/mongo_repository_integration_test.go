@@ -149,14 +149,17 @@ func TestMongoListSortAndFilters(t *testing.T) {
 	ctx := t.Context()
 	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
+	ids := map[string]string{}
 	for _, e := range []Event{
 		sampleEvent("C", base.Add(72*time.Hour), "tech"),
 		sampleEvent("A", base.Add(-24*time.Hour), "tech"),
 		sampleEvent("B", base.Add(24*time.Hour), "finance"),
 	} {
-		if _, err := repo.Create(ctx, e); err != nil {
+		created, err := repo.Create(ctx, e)
+		if err != nil {
 			t.Fatal(err)
 		}
+		ids[created.Title] = created.ID
 	}
 
 	titles := func(f ListFilter) string {
@@ -182,6 +185,18 @@ func TestMongoListSortAndFilters(t *testing.T) {
 	}
 	if got := titles(ListFilter{From: base, Tag: "tech"}); got != "C" {
 		t.Errorf("à venir et par tag : %q, attendu C", got)
+	}
+	if got := titles(ListFilter{IDs: []string{ids["C"], ids["A"], "000000000000000000000099"}}); got != "AC" {
+		t.Errorf("par identifiants : %q, attendu AC (inconnu ignoré, tri par date)", got)
+	}
+	if got := titles(ListFilter{IDs: []string{ids["C"], ids["A"]}, From: base}); got != "C" {
+		t.Errorf("par identifiants et à venir : %q, attendu C", got)
+	}
+	if got := titles(ListFilter{IDs: []string{}}); got != "" {
+		t.Errorf("liste d'identifiants vide : %q, aucun événement attendu", got)
+	}
+	if _, err := repo.List(ctx, ListFilter{IDs: []string{"pas-un-id"}}); !errors.Is(err, ErrInvalidID) {
+		t.Errorf("identifiant mal formé : %v, ErrInvalidID attendue", err)
 	}
 }
 

@@ -34,12 +34,16 @@ const (
 	TitleMinLen = 3
 	TitleMaxLen = 120
 	MaxTags     = 10
+	// MaxIDs borne une lecture groupée : sans plafond, un client ferait grossir à volonté l'URL
+	// et le filtre envoyé à MongoDB. Une page n'affiche jamais autant d'événements.
+	MaxIDs = 50
 )
 
 // ListQuery décrit une demande de liste côté API.
 type ListQuery struct {
 	UpcomingOnly bool
 	Tag          string
+	IDs          []string // nil : pas de filtre par identifiant
 }
 
 // Create valide puis enregistre un nouvel événement.
@@ -61,7 +65,10 @@ func (s *Service) Get(ctx context.Context, id string) (Event, error) {
 
 // List renvoie les événements triés par date de début.
 func (s *Service) List(ctx context.Context, q ListQuery) ([]Event, error) {
-	f := ListFilter{Tag: strings.ToLower(strings.TrimSpace(q.Tag))}
+	if len(q.IDs) > MaxIDs {
+		return nil, &ValidationError{Fields: map[string]string{"ids": "50 identifiants au maximum"}}
+	}
+	f := ListFilter{Tag: strings.ToLower(strings.TrimSpace(q.Tag)), IDs: q.IDs}
 	if q.UpcomingOnly {
 		f.From = s.clock()
 	}

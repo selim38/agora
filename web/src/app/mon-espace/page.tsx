@@ -7,7 +7,7 @@ import { ACheval, Bandeau, Contenu } from "@/components/bandeau";
 import { EventRow, EventRowSkeleton } from "@/components/event-row";
 import { MemberBadge } from "@/components/member-badge";
 import { RegistrationForm } from "@/components/registration-form";
-import { getEvent, type AgoraEvent } from "@/lib/events";
+import { getEventsByIds, type AgoraEvent } from "@/lib/events";
 import { getCurrentMember, getRecommendations, getRegistrations, getSeatStats, type Registration } from "@/lib/members";
 
 export const metadata: Metadata = { title: "Mon espace" };
@@ -77,18 +77,20 @@ async function Account() {
 type Booked = { event: AgoraEvent; registration: Registration };
 
 async function MyRegistrations({ token }: { token: string }) {
+  const unavailable = <p className="mt-6 text-brume">Vos inscriptions ne sont pas disponibles pour le moment. Rechargez la page.</p>;
   const res = await getRegistrations(token);
-  if (!res.ok) return <p className="mt-6 text-brume">Vos inscriptions ne sont pas disponibles pour le moment. Rechargez la page.</p>;
+  if (!res.ok) return unavailable;
 
-  // Le service members ne stocke que les identifiants : on complète avec le service events.
-  const booked = (
-    await Promise.all(
-      res.data.map(async (registration) => {
-        const event = await getEvent(registration.eventId).catch(() => null);
-        return event ? { event, registration } : null;
-      }),
-    )
-  ).filter((b): b is Booked => b !== null);
+  // Le service members ne stocke que les identifiants : on complète avec le service events, en un
+  // seul appel. S'il ne répond pas, on le dit, plutôt que d'afficher « aucune place réservée ».
+  const events = await getEventsByIds(res.data.map((r) => r.eventId)).catch(() => null);
+  if (!events) return unavailable;
+
+  // Un événement supprimé depuis l'inscription n'est plus dans la réponse : sa ligne disparaît.
+  const booked: Booked[] = res.data.flatMap((registration) => {
+    const event = events.get(registration.eventId);
+    return event ? [{ event, registration }] : [];
+  });
 
   if (booked.length === 0) {
     return (
@@ -137,14 +139,16 @@ async function MyRegistrations({ token }: { token: string }) {
 }
 
 async function MyRecommendations({ token }: { token: string }) {
+  const unavailable = <p className="mt-4 text-brume">Les suggestions ne sont pas disponibles pour le moment.</p>;
   const res = await getRecommendations(token);
-  if (!res.ok) return <p className="mt-4 text-brume">Les suggestions ne sont pas disponibles pour le moment.</p>;
+  if (!res.ok) return unavailable;
   const { source, recommendations } = res.data;
   if (recommendations.length === 0) {
     return <p className="mt-4 text-brume">Rien de nouveau à vous proposer : vous êtes déjà inscrit partout où vos thèmes mènent.</p>;
   }
-  const events = await Promise.all(recommendations.map((r) => getEvent(r.eventId).catch(() => null)));
-  const stats = await getSeatStats(recommendations.map((r) => r.eventId));
+  const ids = recommendations.map((r) => r.eventId);
+  const [events, stats] = await Promise.all([getEventsByIds(ids).catch(() => null), getSeatStats(ids)]);
+  if (!events) return unavailable;
   return (
     <>
       <p className="mt-2 text-sm text-brume">
@@ -153,8 +157,8 @@ async function MyRecommendations({ token }: { token: string }) {
           : "Sélection fondée sur vos centres d'intérêt."}
       </p>
       <div className="mt-6 border-b border-ligne">
-        {recommendations.map((rec, i) => {
-          const event = events[i];
+        {recommendations.map((rec) => {
+          const event = events.get(rec.eventId);
           if (!event) return null;
           return (
             <div key={rec.eventId}>

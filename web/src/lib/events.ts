@@ -66,6 +66,25 @@ export async function getEvent(id: string): Promise<AgoraEvent | null> {
   }
 }
 
+/** Plafond de `GET /events?ids=…`, fixé par le service events (MaxIDs). */
+const MAX_IDS_PER_CALL = 50;
+
+/**
+ * Plusieurs événements en un appel, rangés par identifiant. Un identifiant inconnu est absent
+ * de la carte. Au-delà du plafond du service, la liste est découpée en plusieurs appels.
+ */
+export async function getEventsByIds(ids: string[]): Promise<Map<string, AgoraEvent>> {
+  const unique = [...new Set(ids)];
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += MAX_IDS_PER_CALL) {
+    chunks.push(unique.slice(i, i + MAX_IDS_PER_CALL));
+  }
+  const pages = await Promise.all(
+    chunks.map((chunk) => getJSON<AgoraEvent[]>(`/events?ids=${chunk.map(encodeURIComponent).join(",")}`)),
+  );
+  return new Map(pages.flat().map((event) => [event.id, event]));
+}
+
 /** Liste des tags présents, triés alphabétiquement. */
 export function collectTags(events: AgoraEvent[]): string[] {
   return [...new Set(events.flatMap((e) => e.tags))].sort((a, b) => a.localeCompare(b, "fr"));

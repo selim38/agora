@@ -18,6 +18,8 @@ echo "Données de démonstration"
 count=$(curl -fsS "$EVENTS/events?upcoming=true" | grep -o '"id"' | wc -l | tr -d ' ')
 [ "$count" -ge 1 ] && pass "$count événements à venir" || fail "aucun événement à venir"
 event_id=$(curl -fsS "$EVENTS/events?upcoming=true" | sed -E 's/^\[\{"id":"([0-9a-f]+)".*/\1/')
+grouped=$(curl -fsS "$EVENTS/events?ids=$event_id" | grep -o '"id"' | wc -l | tr -d ' ')
+[ "$grouped" = 1 ] && pass "lecture groupée par identifiants" || fail "lecture groupée : $grouped événement(s), 1 attendu"
 
 echo "Parcours membre"
 token=$(curl -fsS -X POST "$MEMBERS/auth/login" -H 'Content-Type: application/json' \

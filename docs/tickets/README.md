@@ -60,7 +60,7 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 022 | [Traçage distribué OpenTelemetry](022-tracage.md) | J5 | Terminé |
 | 023 | [Données de démonstration réalistes](023-demo.md) | J5 | Terminé |
 | 024 | Conventions communes à mes trois projets ([CONTRIBUTING](../../CONTRIBUTING.md)) | J6 | Terminé |
-| 025 | Route groupée `GET /events?ids=…` pour « Mon espace » | J6 | À faire |
+| 025 | [Lecture groupée `GET /events?ids=…` pour « Mon espace »](025-events-groupes.md) | J6 | En cours |
 | 026 | Métriques Prometheus des deux services | J6 | À faire |
 | 027 | Jetons courts et jeton de rafraîchissement révocable | J6 | À faire |
 | 028 | Événement « place attribuée » et service de notifications | J6 | À faire |

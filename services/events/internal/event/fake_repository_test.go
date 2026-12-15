@@ -66,8 +66,16 @@ func (f *fakeRepository) List(_ context.Context, filter ListFilter) ([]Event, er
 	if f.err != nil {
 		return nil, f.err
 	}
+	for _, id := range filter.IDs {
+		if !hexID.MatchString(id) {
+			return nil, ErrInvalidID
+		}
+	}
 	out := []Event{}
 	for _, e := range f.events {
+		if filter.IDs != nil && !slices.Contains(filter.IDs, e.ID) {
+			continue
+		}
 		if !filter.From.IsZero() && e.StartsAt.Before(filter.From) {
 			continue
 		}

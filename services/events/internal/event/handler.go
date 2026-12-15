@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/selim38/agora/services/events/internal/httpx"
 )
@@ -30,9 +31,15 @@ func (h *Handler) Register(mux *http.ServeMux) {
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	params := r.URL.Query()
 	q := ListQuery{
-		UpcomingOnly: r.URL.Query().Get("upcoming") == "true",
-		Tag:          r.URL.Query().Get("tag"),
+		UpcomingOnly: params.Get("upcoming") == "true",
+		Tag:          params.Get("tag"),
+	}
+	// ?ids=a,b,c : une page qui connaît déjà ses identifiants lit tous ses événements en un appel.
+	// Un « ids= » vide donne un identifiant vide, refusé comme tout identifiant mal formé.
+	if params.Has("ids") {
+		q.IDs = strings.Split(params.Get("ids"), ",")
 	}
 	events, err := h.svc.List(r.Context(), q)
 	if err != nil {

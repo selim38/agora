@@ -26,6 +26,9 @@ curl 'localhost:8081/events?upcoming=true&tag=finance'
 # Détail
 curl localhost:8081/events/<id>
 
+# Plusieurs événements en un appel (50 au plus, un identifiant inconnu est ignoré)
+curl 'localhost:8081/events?ids=<id1>,<id2>'
+
 # Création (201 + en-tête Location)
 curl -X POST localhost:8081/events -H 'X-Admin-Key: cle-locale' -H 'Content-Type: application/json' -d '{
   "title": "Atelier : négocier avec ses fournisseurs",

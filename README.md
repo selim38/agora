@@ -159,7 +159,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 
 ## Méthode de travail
 
-Le projet a avancé par jalons et par tickets ([docs/tickets](docs/tickets)), une branche par jalon et des commits au format *Conventional Commits*, pour reproduire un flux « du ticket à la mise en production ». Le déploiement sur AWS est décrit dans [docs/deploiement-aws.md](docs/deploiement-aws.md).
+Le projet a avancé par jalons et par tickets ([docs/tickets](docs/tickets)), une branche par jalon et des commits au format *Conventional Commits*, pour reproduire un flux « du ticket à la mise en production ». Les conventions tiennent en une page : [CONTRIBUTING.md](CONTRIBUTING.md). Le déploiement sur AWS est décrit dans [docs/deploiement-aws.md](docs/deploiement-aws.md).
 
 ## Limites assumées
 

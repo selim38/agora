@@ -61,7 +61,7 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 023 | [Données de démonstration réalistes](023-demo.md) | J5 | Terminé |
 | 024 | Conventions communes à mes trois projets ([CONTRIBUTING](../../CONTRIBUTING.md)) | J6 | Terminé |
 | 025 | [Lecture groupée `GET /events?ids=…` pour « Mon espace »](025-events-groupes.md) | J6 | Terminé |
-| 026 | [Métriques HTTP Prometheus des deux services](026-metriques.md) | J6 | En cours |
+| 026 | [Métriques HTTP Prometheus des deux services](026-metriques.md) | J6 | Terminé |
 | 027 | Jetons courts et jeton de rafraîchissement révocable | J6 | À faire |
 | 028 | Événement « place attribuée » et service de notifications | J6 | À faire |
 | 029 | Limite de tentatives partagée entre instances (Redis) | J6 | À faire |

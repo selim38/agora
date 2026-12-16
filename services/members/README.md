@@ -53,6 +53,7 @@ curl localhost:8082/events/<id>/seats
 | `internal/auth` | Émission et vérification des JWT, middleware `RequireMember` |
 | `internal/eventsclient` | Client HTTP vers le service events |
 | `internal/recommend` | Moteurs de recommandation : local et Claude (avec repli) |
+| `internal/metrics` | Métriques Prometheus servies sur `/metrics` (même paquet que dans events) |
 
 ## Tests
 

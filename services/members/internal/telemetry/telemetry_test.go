@@ -51,14 +51,16 @@ func TestMiddlewareNamesSpanAfterRoute(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /me/registrations/{eventId}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	h := Middleware(mux, "members")
 
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/me/registrations/abc123", nil))
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
 
 	spans := rec.Ended()
 	if len(spans) != 1 {
-		t.Fatalf("%d spans, 1 attendu (les contrôles de santé ne sont pas tracés)", len(spans))
+		t.Fatalf("%d spans, 1 attendu (ni les contrôles de santé ni /metrics ne sont tracés)", len(spans))
 	}
 	if spans[0].Name() != "GET /me/registrations/{eventId}" || attr(spans[0], "http.route") != "/me/registrations/{eventId}" {
 		t.Errorf("span = %q, route = %q", spans[0].Name(), attr(spans[0], "http.route"))

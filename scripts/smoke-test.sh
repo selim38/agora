@@ -6,6 +6,7 @@ set -euo pipefail
 EVENTS=${EVENTS_URL:-http://localhost:8081}
 MEMBERS=${MEMBERS_URL:-http://localhost:8082}
 WEB=${WEB_URL:-http://localhost:3000}
+PROMETHEUS=${PROMETHEUS_URL:-http://localhost:9090}
 
 pass() { printf '  ok  %s\n' "$1"; }
 fail() { printf '  ÉCHEC  %s\n' "$1" >&2; exit 1; }
@@ -43,5 +44,16 @@ agenda=$(curl -fsS "$WEB/evenements")
 grep -q "Agenda" <<<"$agenda" && pass "page Agenda" || fail "page Agenda"
 detail=$(curl -fsS "$WEB/evenements/$event_id")
 grep -q "Retour à l" <<<"$detail" && pass "page événement" || fail "page événement"
+
+echo "Métriques"
+metrics=$(curl -fsS "$MEMBERS/metrics")
+grep -q 'route="POST /auth/login"' <<<"$metrics" && pass "members mesure ses routes" || fail "métrique de route absente de members"
+# Prometheus lit les cibles toutes les 15 s : on lui laisse jusqu'à 30 s pour voir les deux services.
+for _ in $(seq 30); do
+  up=$(curl -fsS "$PROMETHEUS/api/v1/targets" | grep -o '"health":"up"' | wc -l | tr -d ' ') || up=0
+  [ "$up" = 2 ] && break
+  sleep 1
+done
+[ "$up" = 2 ] && pass "Prometheus lit events et members" || fail "Prometheus : $up cible(s) joignable(s) sur 2"
 
 echo "Tout est vert."

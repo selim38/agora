@@ -46,6 +46,7 @@ curl -X DELETE localhost:8081/events/<id> -H 'X-Admin-Key: cle-locale'
 # Santé
 curl localhost:8081/healthz   # le processus répond
 curl localhost:8081/readyz    # et MongoDB est joignable
+curl localhost:8081/metrics   # métriques Prometheus (débit, erreurs, latence par route)
 ```
 
 ## Tests

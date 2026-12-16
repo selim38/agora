@@ -4,7 +4,7 @@
 
 **Plateforme d'événements business pour un réseau de membres** : agenda des conférences, ateliers et afterworks, réservation de places, liste d'attente avec promotion automatique, recommandations personnalisées par IA.
 
-Projet personnel de démonstration, construit comme un produit réel : deux microservices **Go**, un frontend **Next.js 16** (App Router, TypeScript), **MongoDB**, **Docker Compose**, **CI GitHub Actions**, traçage distribué **OpenTelemetry** et l'**API Claude** pour les recommandations. Toutes les données sont fictives.
+Projet personnel de démonstration, construit comme un produit réel : deux microservices **Go**, un frontend **Next.js 16** (App Router, TypeScript), **MongoDB**, **Docker Compose**, **CI GitHub Actions**, traçage distribué **OpenTelemetry**, métriques **Prometheus** et l'**API Claude** pour les recommandations. Toutes les données sont fictives.
 
 ![Accueil d'Agora : le plan de salle du prochain événement se remplit](docs/captures/accueil.png)
 
@@ -31,7 +31,7 @@ docker compose up --build
 
 Puis ouvrir **http://localhost:3000**. Compte de démonstration : `demo@agora.test` / `agora-demo-2026`.
 
-Les données de démonstration (15 événements, 160 participants fictifs, des salles plus ou moins pleines dont une complète avec liste d'attente) sont créées automatiquement au premier lancement. Les traces des requêtes sont visibles dans Jaeger sur **http://localhost:16686**. Pour activer les recommandations par l'API Claude, copier `.env.example` en `.env` et renseigner `ANTHROPIC_API_KEY` ; sans clé, un algorithme local prend le relais.
+Les données de démonstration (15 événements, 160 participants fictifs, des salles plus ou moins pleines dont une complète avec liste d'attente) sont créées automatiquement au premier lancement. Les traces des requêtes sont visibles dans Jaeger sur **http://localhost:16686**, les métriques (débit, erreurs, latence par route) dans Prometheus sur **http://localhost:9090**. Pour activer les recommandations par l'API Claude, copier `.env.example` en `.env` et renseigner `ANTHROPIC_API_KEY` ; sans clé, un algorithme local prend le relais.
 
 Vérifier que tout répond de bout en bout : `./scripts/smoke-test.sh`. Un port déjà pris ? `EVENTS_PORT=18081 docker compose up --build` (voir `.env.example`). Les autres commandes : `make help`.
 
@@ -51,6 +51,7 @@ flowchart LR
   E --> DE[("MongoDB<br/>agora_events")]
   M --> DM[("MongoDB<br/>agora_members")]
   W & E & M -.->|traces OTLP| J["Jaeger"]
+  P["Prometheus"] -.->|lit /metrics| E & M
 ```
 
 | Composant | Rôle | Stack |
@@ -59,6 +60,7 @@ flowchart LR
 | [`services/members`](services/members) | Comptes, connexion (JWT, limite de tentatives), inscriptions, places et liste d'attente, recommandations. Appelle `events` en HTTP. | Go 1.27, bcrypt, golang-jwt, SDK Claude |
 | [`web`](web) | Interface et BFF : appelle les services côté serveur, garde le jeton dans un cookie httpOnly. | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
 | Jaeger | Reçoit et affiche les traces OpenTelemetry des trois composants. | Jaeger 2 |
+| Prometheus | Lit toutes les 15 s les métriques des deux services Go ([configuration](deploy/prometheus.yml)). | Prometheus 3 |
 
 ### Parcours d'une inscription à un événement
 
@@ -105,6 +107,7 @@ Chaque page produit une trace qui traverse les trois composants jusqu'à MongoDB
 | PUT | `/events/{id}` | Modification (`X-Admin-Key`) |
 | DELETE | `/events/{id}` | Suppression (`X-Admin-Key`) → 204 |
 | GET | `/healthz`, `/readyz` | Vivacité, disponibilité (ping MongoDB) |
+| GET | `/metrics` | Métriques Prometheus |
 
 </details>
 
@@ -121,6 +124,7 @@ Chaque page produit une trace qui traverse les trois composants jusqu'à MongoDB
 | GET | `/me/recommendations` | 3 événements suggérés, avec la raison et la source (`claude` ou `local`) |
 | GET | `/events/{eventId}/seats` | Places prises et longueur de la liste d'attente |
 | GET | `/seats?eventIds=a,b,c` | Occupation de plusieurs événements en une requête |
+| GET | `/healthz`, `/readyz`, `/metrics` | Vivacité, disponibilité, métriques Prometheus |
 
 </details>
 
@@ -140,6 +144,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | HTTP | `net/http/httptest` | Chaque route, chaque code de statut, aucune fuite du hash ni des erreurs internes |
 | Intégration | testcontainers + `mongo:8` | Requêtes, tri, index uniques, réservation de places sous 50 requêtes concurrentes, promotion depuis la liste d'attente sous 20 retraits simultanés |
 | Traçage | `tracetest` d'OpenTelemetry | Nom des spans par route, reprise d'une trace entrante, spans MongoDB en succès et en erreur |
+| Métriques | registre Prometheus neuf par test | Étiquette = motif de route, URL inconnues regroupées, panique comptée en 500, sondes non mesurées |
 | Client externe | faux serveurs `httptest` | Client `events` (délais, pannes) et SDK Claude (refus, 429, JSON invalide → repli) |
 | Frontend | Vitest | Plan de salle, dates et heures à la française, fichier .ics conforme, protection contre les redirections ouvertes, lecture groupée des événements en un appel |
 | Bout en bout | Docker Compose + [smoke-test](scripts/smoke-test.sh) | La plateforme complète démarre et le parcours membre fonctionne |
@@ -157,6 +162,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | [007](docs/adr/007-strategie-de-tests.md) | Stratégie de tests |
 | [008](docs/adr/008-tracage-distribue.md) | Traçage distribué avec OpenTelemetry |
 | [009](docs/adr/009-liste-attente.md) | Liste d'attente et promotion automatique |
+| [010](docs/adr/010-metriques-prometheus.md) | Métriques avec Prometheus |
 
 ## Méthode de travail
 
@@ -170,17 +176,18 @@ Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 - **Limite de tentatives partagée** : elle est en mémoire, donc propre à chaque instance de `members`. Avec plusieurs instances, il faudrait Redis.
 - **Administration** : la création d'événements passe par l'API (`X-Admin-Key`), sans interface dédiée.
 - **Notifications** : un membre promu depuis la liste d'attente n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md)).
-- **Métriques** : les traces sont là, pas encore les métriques (Prometheus) ni les alertes.
+- **Alertes** : les métriques HTTP sont dans Prometheus, mais aucune règle d'alerte ne les surveille encore, et rien ne mesure le métier (places réservées, promotions, repli des recommandations) ([ADR 010](docs/adr/010-metriques-prometheus.md)).
 
 ## Structure
 
 ```
 agora/
 ├── services/
-│   ├── events/          cmd/ (serveur, seed) · internal/ (config, event, httpx)
-│   └── members/         cmd/ (serveur, seed) · internal/ (auth, config, eventsclient, httpx, member, recommend)
+│   ├── events/          cmd/ (serveur, seed) · internal/ (config, event, httpx, metrics, telemetry)
+│   └── members/         cmd/ (serveur, seed) · internal/ (auth, config, eventsclient, httpx, member, metrics, ratelimit, recommend, telemetry)
 ├── web/                 src/app (pages, Server Actions) · src/components · src/lib (accès API, session, formats)
 ├── docs/                adr/ · tickets/ · deploiement-aws.md
+├── deploy/              prometheus.yml
 ├── scripts/             smoke-test.sh
 ├── docker-compose.yml
 └── .github/workflows/   ci.yml

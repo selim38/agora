@@ -53,11 +53,11 @@ func Setup(ctx context.Context, service string) (shutdown func(context.Context) 
 }
 
 // Middleware crée un span par requête HTTP entrante et reprend la trace transmise par l'appelant.
-// Les contrôles de santé, appelés toutes les 10 s par Docker, ne sont pas tracés.
+// Les contrôles de santé (Docker) et /metrics (Prometheus), appelés en boucle, ne sont pas tracés.
 func Middleware(next http.Handler, service string) http.Handler {
 	return otelhttp.NewHandler(nameAfterRoute(next), service,
 		otelhttp.WithFilter(func(r *http.Request) bool {
-			return r.URL.Path != "/healthz" && r.URL.Path != "/readyz"
+			return r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && r.URL.Path != "/metrics"
 		}),
 	)
 }

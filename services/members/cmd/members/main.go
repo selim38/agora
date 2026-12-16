@@ -24,6 +24,7 @@ import (
 	"github.com/selim38/agora/services/members/internal/eventsclient"
 	"github.com/selim38/agora/services/members/internal/httpx"
 	"github.com/selim38/agora/services/members/internal/member"
+	"github.com/selim38/agora/services/members/internal/metrics"
 	"github.com/selim38/agora/services/members/internal/ratelimit"
 	"github.com/selim38/agora/services/members/internal/recommend"
 	"github.com/selim38/agora/services/members/internal/telemetry"
@@ -101,11 +102,15 @@ func run(logger *slog.Logger) error {
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
+	// Métriques Prometheus : débit, erreurs et durée par route (voir docs/adr/010).
+	registry := metrics.NewRegistry()
+	httpMetrics := metrics.NewHTTP(registry)
+	mux.Handle("GET /metrics", metrics.Handler(registry))
 	member.NewHandler(svc, tokens, auth.MemberID).Register(mux)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           telemetry.Middleware(httpx.Chain(mux, httpx.Recover(logger), httpx.Logger(logger)), "members"),
+		Handler:           telemetry.Middleware(httpx.Chain(mux, httpMetrics.Middleware, httpx.Recover(logger), httpx.Logger(logger)), "members"),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second, // les recommandations par LLM peuvent prendre quelques secondes

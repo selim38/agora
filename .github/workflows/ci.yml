@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Construire et démarrer
-        run: docker compose up --build --detach --wait --wait-timeout 180 web
+        run: docker compose up --build --detach --wait --wait-timeout 180 web prometheus
 
       - name: Vérifier l'API et le frontend
         run: ./scripts/smoke-test.sh

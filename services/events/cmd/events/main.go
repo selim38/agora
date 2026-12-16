@@ -19,6 +19,7 @@ import (
 	"github.com/selim38/agora/services/events/internal/config"
 	"github.com/selim38/agora/services/events/internal/event"
 	"github.com/selim38/agora/services/events/internal/httpx"
+	"github.com/selim38/agora/services/events/internal/metrics"
 	"github.com/selim38/agora/services/events/internal/telemetry"
 )
 
@@ -96,11 +97,15 @@ func run(logger *slog.Logger) error {
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
+	// Métriques Prometheus : débit, erreurs et durée par route (voir docs/adr/010).
+	registry := metrics.NewRegistry()
+	httpMetrics := metrics.NewHTTP(registry)
+	mux.Handle("GET /metrics", metrics.Handler(registry))
 	event.NewHandler(svc, cfg.AdminAPIKey).Register(mux)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           telemetry.Middleware(httpx.Chain(mux, httpx.Recover(logger), httpx.Logger(logger)), "events"),
+		Handler:           telemetry.Middleware(httpx.Chain(mux, httpMetrics.Middleware, httpx.Recover(logger), httpx.Logger(logger)), "events"),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

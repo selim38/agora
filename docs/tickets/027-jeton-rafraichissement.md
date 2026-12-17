@@ -1,7 +1,7 @@
 # 027 · Jeton de rafraîchissement révocable (service members)
 
 - **Jalon** : J6
-- **Statut** : En cours
+- **Statut** : Terminé
 
 ## Besoin
 Un JWT volé reste valide 24 h et la déconnexion ne l'invalide pas : un JWT ne se révoque pas. La

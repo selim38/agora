@@ -289,3 +289,39 @@ func TestHandlerTooManyAttempts(t *testing.T) {
 		t.Errorf("Retry-After = %q, attendu 601", got)
 	}
 }
+
+func TestHandlerRefreshAndLogout(t *testing.T) {
+	srv, _ := newTestServer(t)
+	resp := call(t, http.MethodPost, srv.URL+"/members", "", validSignUp())
+	session := decodeBody[Session](t, resp)
+
+	resp = call(t, http.MethodPost, srv.URL+"/auth/refresh", "", map[string]string{"refreshToken": session.RefreshToken})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("rafraîchissement : statut %d, attendu 200", resp.StatusCode)
+	}
+	next := decodeBody[Session](t, resp)
+	if next.Token == "" || next.RefreshToken == "" || next.RefreshToken == session.RefreshToken {
+		t.Fatalf("nouvelle session inattendue : %+v", next)
+	}
+
+	tests := []struct {
+		name string
+		path string
+		body any
+		want int
+	}{
+		{name: "jeton déjà utilisé", path: "/auth/refresh", body: map[string]string{"refreshToken": session.RefreshToken}, want: http.StatusUnauthorized},
+		{name: "rafraîchissement JSON cassé", path: "/auth/refresh", body: `{`, want: http.StatusBadRequest},
+		{name: "déconnexion", path: "/auth/logout", body: map[string]string{"refreshToken": next.RefreshToken}, want: http.StatusNoContent},
+		{name: "jeton révoqué par la déconnexion", path: "/auth/refresh", body: map[string]string{"refreshToken": next.RefreshToken}, want: http.StatusUnauthorized},
+		{name: "déconnexion répétée", path: "/auth/logout", body: map[string]string{"refreshToken": next.RefreshToken}, want: http.StatusNoContent},
+		{name: "déconnexion JSON cassé", path: "/auth/logout", body: `pas du json`, want: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if resp := call(t, http.MethodPost, srv.URL+tt.path, "", tt.body); resp.StatusCode != tt.want {
+				t.Errorf("statut = %d, attendu %d", resp.StatusCode, tt.want)
+			}
+		})
+	}
+}

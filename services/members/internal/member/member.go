@@ -43,6 +43,13 @@ type LoginInput struct {
 	Password string `json:"password"`
 }
 
+// RefreshToken est un jeton de rafraîchissement tel qu'on le stocke : son empreinte, jamais le jeton.
+type RefreshToken struct {
+	Hash      string
+	MemberID  string
+	ExpiresAt time.Time
+}
+
 // Statuts d'une inscription.
 const (
 	StatusConfirmed  = "confirmed"  // place réservée
@@ -99,6 +106,8 @@ var (
 	ErrAlreadyWaitlisted  = errors.New("vous êtes déjà sur la liste d'attente de cet événement")
 	ErrWaitlistEmpty      = errors.New("liste d'attente vide")
 	ErrTooManyAttempts    = errors.New("trop de tentatives de connexion")
+	// ErrInvalidRefreshToken couvre le jeton inconnu, expiré, révoqué ou déjà utilisé, sans dire lequel.
+	ErrInvalidRefreshToken = errors.New("session expirée : reconnectez-vous")
 )
 
 // TooManyAttemptsError indique combien de temps attendre avant de réessayer de se connecter.

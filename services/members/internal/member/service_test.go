@@ -467,3 +467,80 @@ func TestLoginLimiter(t *testing.T) {
 		t.Errorf("échecs = %d, attendu 1", lim.fails)
 	}
 }
+
+func TestRefresh(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv()
+	first, err := env.svc.SignUp(ctx, validSignUp())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.RefreshToken == "" || !first.RefreshExpiresAt.After(first.ExpiresAt) {
+		t.Fatalf("l'inscription doit ouvrir une session rafraîchissable : %+v", first)
+	}
+
+	second, err := env.svc.Refresh(ctx, first.RefreshToken)
+	if err != nil {
+		t.Fatalf("rafraîchissement : %v", err)
+	}
+	if second.Member.ID != first.Member.ID || second.Token == "" || second.RefreshToken == first.RefreshToken {
+		t.Fatalf("nouvelle session inattendue : %+v", second)
+	}
+
+	// Un jeton périmé dans la base (MongoDB ne purge les jetons expirés qu'une fois par minute).
+	if err := env.repo.SaveRefreshToken(ctx, RefreshToken{
+		Hash: fakeTokens{}.HashRefresh("perime"), MemberID: first.Member.ID, ExpiresAt: fixedNow,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Un jeton valide dont le membre n'existe plus.
+	if err := env.repo.SaveRefreshToken(ctx, RefreshToken{
+		Hash: fakeTokens{}.HashRefresh("orphelin"), MemberID: fmt.Sprintf("%024x", 999), ExpiresAt: fixedNow.Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name  string
+		token string
+	}{
+		{name: "jeton déjà utilisé (rotation)", token: first.RefreshToken},
+		{name: "jeton inconnu", token: "invente"},
+		{name: "jeton vide", token: ""},
+		{name: "jeton expiré", token: "perime"},
+		{name: "membre supprimé", token: "orphelin"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := env.svc.Refresh(ctx, tt.token); !errors.Is(err, ErrInvalidRefreshToken) {
+				t.Errorf("erreur = %v, attendu ErrInvalidRefreshToken", err)
+			}
+		})
+	}
+
+	t.Run("panne de la base", func(t *testing.T) {
+		env.repo.err = errDatabaseDown
+		defer func() { env.repo.err = nil }()
+		if _, err := env.svc.Refresh(ctx, second.RefreshToken); !errors.Is(err, errDatabaseDown) {
+			t.Errorf("erreur = %v, la panne doit remonter telle quelle (500, pas 401)", err)
+		}
+	})
+}
+
+func TestLogout(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv()
+	session, err := env.svc.SignUp(ctx, validSignUp())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.svc.Logout(ctx, session.RefreshToken); err != nil {
+		t.Fatalf("déconnexion : %v", err)
+	}
+	if _, err := env.svc.Refresh(ctx, session.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Errorf("après déconnexion, rafraîchir doit échouer : %v", err)
+	}
+	if err := env.svc.Logout(ctx, session.RefreshToken); err != nil {
+		t.Errorf("une seconde déconnexion doit réussir aussi : %v", err)
+	}
+}

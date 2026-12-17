@@ -18,6 +18,7 @@ type MongoRepository struct {
 	registrations *mongo.Collection
 	seats         *mongo.Collection
 	waitlist      *mongo.Collection
+	refreshTokens *mongo.Collection
 }
 
 // NewMongoRepository crée le repository sur la base donnée.
@@ -27,6 +28,7 @@ func NewMongoRepository(db *mongo.Database) *MongoRepository {
 		registrations: db.Collection("registrations"),
 		seats:         db.Collection("seats"),
 		waitlist:      db.Collection("waitlist"),
+		refreshTokens: db.Collection("refresh_tokens"),
 	}
 }
 
@@ -64,6 +66,13 @@ type waitlistDocument struct {
 	JoinedAt time.Time `bson:"joinedAt"`
 }
 
+// refreshTokenDocument est un jeton de rafraîchissement, rangé sous son empreinte (_id).
+type refreshTokenDocument struct {
+	Hash      string    `bson:"_id"`
+	MemberID  string    `bson:"memberId"`
+	ExpiresAt time.Time `bson:"expiresAt"`
+}
+
 // seatsDocument compte les places prises pour un événement (_id = identifiant de l'événement).
 type seatsDocument struct {
 	EventID string `bson:"_id"`
@@ -90,6 +99,13 @@ func (r *MongoRepository) EnsureIndexes(ctx context.Context) error {
 		{Keys: bson.D{{Key: "eventId", Value: 1}, {Key: "joinedAt", Value: 1}}}, // file d'attente : la plus ancienne d'abord
 	}); err != nil {
 		return fmt.Errorf("index waitlist : %w", err)
+	}
+	// Index TTL : MongoDB supprime lui-même les jetons expirés (expireAfterSeconds 0 = à la date expiresAt).
+	if _, err := r.refreshTokens.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys:    bson.D{{Key: "expiresAt", Value: 1}},
+		Options: options.Index().SetExpireAfterSeconds(0),
+	}); err != nil {
+		return fmt.Errorf("index refresh_tokens : %w", err)
 	}
 	return nil
 }
@@ -142,6 +158,40 @@ func (r *MongoRepository) GetMember(ctx context.Context, id string) (Member, err
 		return Member{}, fmt.Errorf("lecture du membre : %w", err)
 	}
 	return doc.toMember(), nil
+}
+
+// SaveRefreshToken enregistre l'empreinte d'un jeton de rafraîchissement.
+func (r *MongoRepository) SaveRefreshToken(ctx context.Context, t RefreshToken) error {
+	if _, err := r.refreshTokens.InsertOne(ctx, refreshTokenDocument(t)); err != nil {
+		return fmt.Errorf("enregistrement du jeton de rafraîchissement : %w", err)
+	}
+	return nil
+}
+
+// ConsumeRefreshToken supprime et renvoie le jeton en une seule opération (findAndModify) : de deux requêtes
+// simultanées avec le même jeton, une seule le trouve. La condition sur expiresAt reste nécessaire,
+// car MongoDB ne passe supprimer les documents expirés qu'une fois par minute.
+func (r *MongoRepository) ConsumeRefreshToken(ctx context.Context, hash string, now time.Time) (string, error) {
+	var doc refreshTokenDocument
+	err := r.refreshTokens.FindOneAndDelete(ctx, bson.D{
+		{Key: "_id", Value: hash},
+		{Key: "expiresAt", Value: bson.D{{Key: "$gt", Value: now}}},
+	}).Decode(&doc)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return "", ErrInvalidRefreshToken
+	}
+	if err != nil {
+		return "", fmt.Errorf("lecture du jeton de rafraîchissement : %w", err)
+	}
+	return doc.MemberID, nil
+}
+
+// DeleteRefreshToken révoque un jeton ; un jeton absent n'est pas une erreur.
+func (r *MongoRepository) DeleteRefreshToken(ctx context.Context, hash string) error {
+	if _, err := r.refreshTokens.DeleteOne(ctx, bson.D{{Key: "_id", Value: hash}}); err != nil {
+		return fmt.Errorf("révocation du jeton de rafraîchissement : %w", err)
+	}
+	return nil
 }
 
 // AddRegistration enregistre une inscription ; l'index unique refuse les doublons.

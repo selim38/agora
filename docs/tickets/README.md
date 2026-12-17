@@ -62,10 +62,11 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 024 | Conventions communes à mes trois projets ([CONTRIBUTING](../../CONTRIBUTING.md)) | J6 | Terminé |
 | 025 | [Lecture groupée `GET /events?ids=…` pour « Mon espace »](025-events-groupes.md) | J6 | Terminé |
 | 026 | [Métriques HTTP Prometheus des deux services](026-metriques.md) | J6 | Terminé |
-| 027 | Jetons courts et jeton de rafraîchissement révocable | J6 | À faire |
+| 027 | [Jeton de rafraîchissement révocable (service members)](027-jeton-rafraichissement.md) | J6 | En cours |
 | 028 | Événement « place attribuée » et service de notifications | J6 | À faire |
 | 029 | Limite de tentatives partagée entre instances (Redis) | J6 | À faire |
 | 030 | Interface d'administration des événements | J6 | À faire |
 | 031 | Règles d'alerte et métriques métier (places, promotions, repli des recommandations) | J6 | À faire |
+| 032 | Jetons d'accès de 15 min et rafraîchissement de la session par `web` | J6 | À faire |
 
 Le détail d'un ticket J6 est écrit dans `NNN-nom.md` au moment où il passe « En cours ».

@@ -17,7 +17,7 @@ var now = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 func fixed(t time.Time) func() time.Time { return func() time.Time { return t } }
 
 func TestIssueAndVerify(t *testing.T) {
-	tokens := NewTokens(secret, time.Hour, fixed(now))
+	tokens := NewTokens(secret, time.Hour, 24*time.Hour, fixed(now))
 	token, exp, err := tokens.Issue("membre-42")
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestIssueAndVerify(t *testing.T) {
 }
 
 func TestVerifyRejects(t *testing.T) {
-	good := NewTokens(secret, time.Hour, fixed(now))
+	good := NewTokens(secret, time.Hour, 24*time.Hour, fixed(now))
 	valid, _, err := good.Issue("membre-42")
 	if err != nil {
 		t.Fatal(err)
@@ -62,8 +62,8 @@ func TestVerifyRejects(t *testing.T) {
 		verifier *Tokens
 		token    string
 	}{
-		{name: "expiré", verifier: NewTokens(secret, time.Hour, fixed(now.Add(2*time.Hour))), token: valid},
-		{name: "autre secret", verifier: NewTokens("ffffffffffffffffffffffffffffffff", time.Hour, fixed(now)), token: valid},
+		{name: "expiré", verifier: NewTokens(secret, time.Hour, 24*time.Hour, fixed(now.Add(2*time.Hour))), token: valid},
+		{name: "autre secret", verifier: NewTokens("ffffffffffffffffffffffffffffffff", time.Hour, 24*time.Hour, fixed(now)), token: valid},
 		{name: "algorithme none", verifier: good, token: noneToken},
 		{name: "sans expiration", verifier: good, token: noExp},
 		{name: "autre émetteur", verifier: good, token: otherIssuer},
@@ -80,7 +80,7 @@ func TestVerifyRejects(t *testing.T) {
 }
 
 func TestRequireMember(t *testing.T) {
-	tokens := NewTokens(secret, time.Hour, fixed(now))
+	tokens := NewTokens(secret, time.Hour, 24*time.Hour, fixed(now))
 	valid, _, err := tokens.Issue("membre-42")
 	if err != nil {
 		t.Fatal(err)

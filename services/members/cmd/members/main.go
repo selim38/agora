@@ -85,7 +85,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	tokens := auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL, time.Now)
+	tokens := auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL, cfg.RefreshTokenTTL, time.Now)
 	svc := member.NewService(repo, eventsclient.New(cfg.EventsAPIURL), tokens, time.Now, bcrypt.DefaultCost).
 		WithRecommender(newRecommender(cfg, logger)).
 		// 5 échecs de connexion en 15 minutes bloquent le compte visé jusqu'à la fin de la fenêtre.

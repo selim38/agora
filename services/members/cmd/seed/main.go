@@ -70,7 +70,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	events := eventsclient.New(cfg.EventsAPIURL)
-	svc := member.NewService(repo, events, auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL, time.Now), time.Now, bcrypt.DefaultCost)
+	svc := member.NewService(repo, events, auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL, cfg.RefreshTokenTTL, time.Now), time.Now, bcrypt.DefaultCost)
 
 	session, err := svc.SignUp(ctx, member.SignUpInput{
 		Email: demoEmail, Password: demoPassword,

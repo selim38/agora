@@ -1,4 +1,5 @@
-// Package auth émet et vérifie les jetons d'accès (JWT signés en HS256).
+// Package auth émet et vérifie les jetons d'accès (JWT signés en HS256) et émet les jetons de
+// rafraîchissement (opaques, révocables).
 package auth
 
 import (
@@ -22,14 +23,15 @@ var ErrInvalidToken = errors.New("jeton invalide ou expiré")
 
 // Tokens émet et vérifie les jetons. Le secret ne quitte jamais le service members.
 type Tokens struct {
-	secret []byte
-	ttl    time.Duration
-	now    func() time.Time
+	secret     []byte
+	ttl        time.Duration // durée de vie d'un jeton d'accès
+	refreshTTL time.Duration // durée de vie d'un jeton de rafraîchissement
+	now        func() time.Time
 }
 
 // NewTokens crée un émetteur de jetons.
-func NewTokens(secret string, ttl time.Duration, now func() time.Time) *Tokens {
-	return &Tokens{secret: []byte(secret), ttl: ttl, now: now}
+func NewTokens(secret string, ttl, refreshTTL time.Duration, now func() time.Time) *Tokens {
+	return &Tokens{secret: []byte(secret), ttl: ttl, refreshTTL: refreshTTL, now: now}
 }
 
 // Issue crée un jeton pour un membre. Le jeton ne contient que l'identifiant : aucune donnée personnelle,

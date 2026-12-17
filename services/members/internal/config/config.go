@@ -14,14 +14,15 @@ const MinSecretBytes = 32
 
 // Config regroupe tous les réglages du service members.
 type Config struct {
-	Port           string
-	MongoURI       string
-	MongoDB        string
-	JWTSecret      string
-	TokenTTL       time.Duration
-	EventsAPIURL   string
-	AnthropicKey   string // facultatif : sans clé, les recommandations utilisent l'algorithme local
-	AnthropicModel string
+	Port            string
+	MongoURI        string
+	MongoDB         string
+	JWTSecret       string
+	TokenTTL        time.Duration // jeton d'accès (JWT)
+	RefreshTokenTTL time.Duration // jeton de rafraîchissement
+	EventsAPIURL    string
+	AnthropicKey    string // facultatif : sans clé, les recommandations utilisent l'algorithme local
+	AnthropicModel  string
 }
 
 // Load lit l'environnement. Le secret JWT est obligatoire : sans lui, le service refuse de démarrer.
@@ -35,18 +36,29 @@ func Load() (Config, error) {
 		AnthropicKey:   os.Getenv("ANTHROPIC_API_KEY"),
 		AnthropicModel: getenv("ANTHROPIC_MODEL", "claude-opus-5-5"),
 	}
-	if _, err := strconv.ParseUint(cfg.Port, 10, 16); err != nil {
+	_, err := strconv.ParseUint(cfg.Port, 10, 16)
+	if err != nil {
 		return Config{}, fmt.Errorf("PORT invalide %q : %w", cfg.Port, err)
 	}
 	if len(cfg.JWTSecret) < MinSecretBytes {
 		return Config{}, errors.New("JWT_SECRET doit contenir au moins 32 caractères (exemple : openssl rand -hex 32)")
 	}
-	ttl, err := time.ParseDuration(getenv("TOKEN_TTL", "24h"))
-	if err != nil || ttl <= 0 {
-		return Config{}, fmt.Errorf("TOKEN_TTL invalide : %q", os.Getenv("TOKEN_TTL"))
+	if cfg.TokenTTL, err = duration("TOKEN_TTL", "24h"); err != nil {
+		return Config{}, err
 	}
-	cfg.TokenTTL = ttl
+	if cfg.RefreshTokenTTL, err = duration("REFRESH_TOKEN_TTL", "720h"); err != nil { // 30 jours
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+// duration lit une durée strictement positive (« 15m », « 24h »).
+func duration(key, fallback string) (time.Duration, error) {
+	d, err := time.ParseDuration(getenv(key, fallback))
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s invalide : %q", key, os.Getenv(key))
+	}
+	return d, nil
 }
 
 func getenv(key, fallback string) string {

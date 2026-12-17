@@ -43,6 +43,8 @@ func NewHandler(svc *Service, auth Authenticator, memberID func(context.Context)
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /members", h.signUp)
 	mux.HandleFunc("POST /auth/login", h.login)
+	mux.HandleFunc("POST /auth/refresh", h.refresh)
+	mux.HandleFunc("POST /auth/logout", h.logout)
 	mux.HandleFunc("GET /events/{eventId}/seats", h.seats)
 	mux.HandleFunc("GET /seats", h.seatsBatch) // ?eventIds=a,b,c : une requête pour toute une page d'agenda
 
@@ -79,6 +81,39 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, session)
+}
+
+// refreshInput porte le jeton de rafraîchissement dans le corps, jamais dans l'URL : une URL finit
+// dans les journaux d'accès et les traces.
+type refreshInput struct {
+	RefreshToken string `json:"refreshToken"`
+}
+
+func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
+	var in refreshInput
+	if err := httpx.DecodeJSON(w, r, &in); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	session, err := h.svc.Refresh(r.Context(), in.RefreshToken)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, session)
+}
+
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	var in refreshInput
+	if err := httpx.DecodeJSON(w, r, &in); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
+	if err := h.svc.Logout(r.Context(), in.RefreshToken); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) seats(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +205,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, http.StatusTooManyRequests, limited.Error(), nil)
 	case errors.As(err, &verr):
 		httpx.WriteError(w, http.StatusBadRequest, "données invalides", verr.Fields)
-	case errors.Is(err, ErrInvalidCredentials):
+	case errors.Is(err, ErrInvalidCredentials), errors.Is(err, ErrInvalidRefreshToken):
 		httpx.WriteError(w, http.StatusUnauthorized, err.Error(), nil)
 	case errors.Is(err, ErrEmailTaken):
 		httpx.WriteError(w, http.StatusConflict, err.Error(), map[string]string{"email": "déjà utilisée"})

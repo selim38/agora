@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,12 +19,13 @@ type fakeRepository struct {
 	registrations []Registration
 	seats         map[string]int
 	waitlist      []WaitlistEntry
+	refreshTokens map[string]RefreshToken // clé : empreinte
 	nextID        int
 	err           error // panne simulée
 }
 
 func newFakeRepository() *fakeRepository {
-	return &fakeRepository{members: map[string]Credentials{}, seats: map[string]int{}}
+	return &fakeRepository{members: map[string]Credentials{}, seats: map[string]int{}, refreshTokens: map[string]RefreshToken{}}
 }
 
 func (f *fakeRepository) CreateMember(_ context.Context, c Credentials) (Member, error) {
@@ -68,6 +70,40 @@ func (f *fakeRepository) GetMember(_ context.Context, id string) (Member, error)
 		return Member{}, ErrNotFound
 	}
 	return c.Member, nil
+}
+
+func (f *fakeRepository) SaveRefreshToken(_ context.Context, t RefreshToken) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.refreshTokens[t.Hash] = t
+	return nil
+}
+
+func (f *fakeRepository) ConsumeRefreshToken(_ context.Context, hash string, now time.Time) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return "", f.err
+	}
+	t, ok := f.refreshTokens[hash]
+	if !ok || !t.ExpiresAt.After(now) {
+		return "", ErrInvalidRefreshToken
+	}
+	delete(f.refreshTokens, hash)
+	return t.MemberID, nil
+}
+
+func (f *fakeRepository) DeleteRefreshToken(_ context.Context, hash string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	delete(f.refreshTokens, hash)
+	return nil
 }
 
 func (f *fakeRepository) AddRegistration(_ context.Context, r Registration) error {
@@ -263,6 +299,16 @@ func (f fakeTokens) Issue(memberID string) (string, time.Time, error) {
 	}
 	return "jeton-" + memberID, fixedNow.Add(24 * time.Hour), nil
 }
+
+// IssueRefresh numérote les jetons : chaque appel en produit un nouveau, comme le vrai émetteur.
+func (fakeTokens) IssueRefresh() (string, string, time.Time) {
+	raw := fmt.Sprintf("rafraichir-%d", refreshCounter.Add(1))
+	return raw, fakeTokens{}.HashRefresh(raw), fixedNow.Add(30 * 24 * time.Hour)
+}
+
+func (fakeTokens) HashRefresh(raw string) string { return "empreinte-" + raw }
+
+var refreshCounter atomic.Int64
 
 // fakeRecommender renvoie une réponse préparée.
 type fakeRecommender struct {

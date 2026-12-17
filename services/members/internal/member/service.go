@@ -18,6 +18,12 @@ type Repository interface {
 	GetCredentialsByEmail(ctx context.Context, email string) (Credentials, error)
 	GetMember(ctx context.Context, id string) (Member, error)
 
+	SaveRefreshToken(ctx context.Context, t RefreshToken) error
+	// ConsumeRefreshToken supprime le jeton s'il est valide à l'instant now et renvoie son membre, en une seule
+	// opération atomique : un jeton ne sert qu'une fois, même présenté deux fois en même temps.
+	ConsumeRefreshToken(ctx context.Context, hash string, now time.Time) (memberID string, err error)
+	DeleteRefreshToken(ctx context.Context, hash string) error
+
 	AddRegistration(ctx context.Context, r Registration) error
 	RemoveRegistration(ctx context.Context, memberID, eventID string) error
 	ListRegistrations(ctx context.Context, memberID string) ([]Registration, error)
@@ -49,16 +55,23 @@ type EventsClient interface {
 	ListUpcoming(ctx context.Context) ([]EventInfo, error)
 }
 
-// TokenIssuer émet un jeton d'accès pour un membre.
+// TokenIssuer émet les jetons d'une session (voir le paquet auth).
 type TokenIssuer interface {
+	// Issue émet un jeton d'accès, valable jusqu'à son expiration : il ne se révoque pas.
 	Issue(memberID string) (token string, expiresAt time.Time, err error)
+	// IssueRefresh émet un jeton de rafraîchissement : raw va au membre, hash en base.
+	IssueRefresh() (raw, hash string, expiresAt time.Time)
+	// HashRefresh retrouve l'empreinte d'un jeton de rafraîchissement présenté par un membre.
+	HashRefresh(raw string) string
 }
 
-// Session est renvoyée après une inscription ou une connexion réussie.
+// Session est renvoyée après une inscription, une connexion ou un rafraîchissement réussi.
 type Session struct {
-	Token     string    `json:"token"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	Member    Member    `json:"member"`
+	Token            string    `json:"token"`
+	ExpiresAt        time.Time `json:"expiresAt"`
+	RefreshToken     string    `json:"refreshToken"`
+	RefreshExpiresAt time.Time `json:"refreshExpiresAt"`
+	Member           Member    `json:"member"`
 }
 
 // Limites métier.
@@ -119,7 +132,7 @@ func (s *Service) SignUp(ctx context.Context, in SignUpInput) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	return s.openSession(m)
+	return s.openSession(ctx, m)
 }
 
 // Login vérifie les identifiants. Le message d'erreur est le même que l'e-mail soit inconnu
@@ -151,7 +164,7 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	if s.limiter != nil {
 		s.limiter.Reset(email)
 	}
-	return s.openSession(c.Member)
+	return s.openSession(ctx, c.Member)
 }
 
 func (s *Service) loginFailed(email string) {
@@ -160,12 +173,39 @@ func (s *Service) loginFailed(email string) {
 	}
 }
 
-func (s *Service) openSession(m Member) (Session, error) {
+// Refresh échange un jeton de rafraîchissement contre une nouvelle session. Le jeton présenté est consommé
+// (rotation) : rejoué, il est refusé. Un membre supprimé entre-temps ne peut pas rafraîchir sa session.
+func (s *Service) Refresh(ctx context.Context, rawRefresh string) (Session, error) {
+	memberID, err := s.repo.ConsumeRefreshToken(ctx, s.tokens.HashRefresh(rawRefresh), s.clock())
+	if err != nil {
+		return Session{}, err
+	}
+	m, err := s.repo.GetMember(ctx, memberID)
+	if errors.Is(err, ErrNotFound) {
+		return Session{}, ErrInvalidRefreshToken
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	return s.openSession(ctx, m)
+}
+
+// Logout révoque un jeton de rafraîchissement. Révoquer un jeton inconnu ou déjà révoqué n'est pas
+// une erreur : le résultat voulu (ce jeton ne sert plus) est atteint.
+func (s *Service) Logout(ctx context.Context, rawRefresh string) error {
+	return s.repo.DeleteRefreshToken(ctx, s.tokens.HashRefresh(rawRefresh))
+}
+
+func (s *Service) openSession(ctx context.Context, m Member) (Session, error) {
 	token, exp, err := s.tokens.Issue(m.ID)
 	if err != nil {
 		return Session{}, err
 	}
-	return Session{Token: token, ExpiresAt: exp, Member: m}, nil
+	refresh, hash, refreshExp := s.tokens.IssueRefresh()
+	if err := s.repo.SaveRefreshToken(ctx, RefreshToken{Hash: hash, MemberID: m.ID, ExpiresAt: refreshExp}); err != nil {
+		return Session{}, err
+	}
+	return Session{Token: token, ExpiresAt: exp, RefreshToken: refresh, RefreshExpiresAt: refreshExp, Member: m}, nil
 }
 
 // Get renvoie un membre.

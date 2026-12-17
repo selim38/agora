@@ -23,9 +23,18 @@ grouped=$(curl -fsS "$EVENTS/events?ids=$event_id" | grep -o '"id"' | wc -l | tr
 [ "$grouped" = 1 ] && pass "lecture groupée par identifiants" || fail "lecture groupée : $grouped événement(s), 1 attendu"
 
 echo "Parcours membre"
-token=$(curl -fsS -X POST "$MEMBERS/auth/login" -H 'Content-Type: application/json' \
-  -d '{"email":"demo@agora.test","password":"agora-demo-2026"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
+session=$(curl -fsS -X POST "$MEMBERS/auth/login" -H 'Content-Type: application/json' \
+  -d '{"email":"demo@agora.test","password":"agora-demo-2026"}')
+token=$(sed -E 's/.*"token":"([^"]+)".*/\1/' <<<"$session")
+refresh=$(sed -E 's/.*"refreshToken":"([^"]+)".*/\1/' <<<"$session")
 [ -n "$token" ] && pass "connexion du compte de démo" || fail "connexion impossible"
+
+status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$MEMBERS/auth/refresh" \
+  -H 'Content-Type: application/json' -d "{\"refreshToken\":\"$refresh\"}")
+[ "$status" = 200 ] && pass "rafraîchissement de la session" || fail "rafraîchissement : statut $status"
+status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$MEMBERS/auth/refresh" \
+  -H 'Content-Type: application/json' -d "{\"refreshToken\":\"$refresh\"}")
+[ "$status" = 401 ] && pass "jeton de rafraîchissement rejoué : 401" || fail "jeton rejoué : statut $status"
 
 status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$MEMBERS/me/registrations" \
   -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "{\"eventId\":\"$event_id\"}")

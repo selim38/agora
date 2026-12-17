@@ -116,8 +116,10 @@ Chaque page produit une trace qui traverse les trois composants jusqu'à MongoDB
 
 | Méthode | Route | Description |
 |---|---|---|
-| POST | `/members` | Création de compte → 201 + jeton |
-| POST | `/auth/login` | Connexion → jeton (même erreur si e-mail inconnu ou mot de passe faux ; 429 après 5 échecs en 15 min) |
+| POST | `/members` | Création de compte → 201 + jetons |
+| POST | `/auth/login` | Connexion → jeton d'accès et jeton de rafraîchissement (même erreur si e-mail inconnu ou mot de passe faux ; 429 après 5 échecs en 15 min) |
+| POST | `/auth/refresh` | Échange un jeton de rafraîchissement contre une nouvelle session ; l'ancien ne sert plus (401 s'il est inconnu, expiré, révoqué ou déjà utilisé) |
+| POST | `/auth/logout` | Révoque le jeton de rafraîchissement → 204 |
 | GET | `/me` | Profil (Bearer) |
 | GET / POST | `/me/registrations` | Mes places et demandes en attente / s'inscrire (`"waitlist": true` pour rejoindre la liste si complet) |
 | DELETE | `/me/registrations/{eventId}` | Libérer sa place (promeut la plus ancienne demande) ou quitter la liste → 204 |
@@ -140,9 +142,9 @@ make lint               # golangci-lint, ESLint, TypeScript
 
 | Niveau | Outil | Ce qui est prouvé |
 |---|---|---|
-| Unitaire | `testing`, fakes en mémoire, tests *table-driven* | Règles métier : validation, normalisation, inscription, compensation, sécurité du login |
+| Unitaire | `testing`, fakes en mémoire, tests *table-driven* | Règles métier : validation, normalisation, inscription, compensation, sécurité du login, rotation et révocation des jetons de rafraîchissement |
 | HTTP | `net/http/httptest` | Chaque route, chaque code de statut, aucune fuite du hash ni des erreurs internes |
-| Intégration | testcontainers + `mongo:8` | Requêtes, tri, index uniques, réservation de places sous 50 requêtes concurrentes, promotion depuis la liste d'attente sous 20 retraits simultanés |
+| Intégration | testcontainers + `mongo:8` | Requêtes, tri, index uniques, réservation de places sous 50 requêtes concurrentes, promotion depuis la liste d'attente sous 20 retraits simultanés, un jeton de rafraîchissement présenté 20 fois en même temps ne sert qu'une fois |
 | Traçage | `tracetest` d'OpenTelemetry | Nom des spans par route, reprise d'une trace entrante, spans MongoDB en succès et en erreur |
 | Métriques | registre Prometheus neuf par test | Étiquette = motif de route, URL inconnues regroupées, panique comptée en 500, sondes non mesurées |
 | Client externe | faux serveurs `httptest` | Client `events` (délais, pannes) et SDK Claude (refus, 429, JSON invalide → repli) |
@@ -172,7 +174,7 @@ Le projet a avancé par jalons et par tickets ([docs/tickets](docs/tickets)), un
 
 Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 
-- **Révocation des jetons** : un JWT reste valide jusqu'à son expiration (24 h). Il faudrait des jetons courts et un jeton de rafraîchissement révocable ([ADR 005](docs/adr/005-jwt.md)).
+- **Révocation des jetons** : un JWT reste valide jusqu'à son expiration (24 h). `members` émet déjà un jeton de rafraîchissement révocable, mais `web` ne s'en sert pas encore : il faut qu'il rafraîchisse la session pour qu'on puisse passer à des jetons d'accès de 15 min ([ADR 005](docs/adr/005-jwt.md), ticket 032).
 - **Limite de tentatives partagée** : elle est en mémoire, donc propre à chaque instance de `members`. Avec plusieurs instances, il faudrait Redis.
 - **Administration** : la création d'événements passe par l'API (`X-Admin-Key`), sans interface dédiée.
 - **Notifications** : un membre promu depuis la liste d'attente n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md)).

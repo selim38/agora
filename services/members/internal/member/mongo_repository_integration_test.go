@@ -318,3 +318,83 @@ func TestMongoSeatStats(t *testing.T) {
 		t.Errorf("occupation = %+v, attendu %+v (dans l'ordre demandé)", stats, want)
 	}
 }
+
+func TestMongoRefreshTokens(t *testing.T) {
+	repo := newMongoRepo(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	save := func(hash string, expiresAt time.Time) {
+		t.Helper()
+		if err := repo.SaveRefreshToken(ctx, RefreshToken{Hash: hash, MemberID: "membre-1", ExpiresAt: expiresAt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("valide", now.Add(time.Hour))
+	save("expire", now) // échu à l'instant now : refusé même si MongoDB ne l'a pas encore purgé
+	save("revoque", now.Add(time.Hour))
+	if err := repo.DeleteRefreshToken(ctx, "revoque"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteRefreshToken(ctx, "jamais-vu"); err != nil {
+		t.Errorf("révoquer un jeton absent ne doit pas échouer : %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		hash    string
+		wantErr error
+	}{
+		{name: "jeton valide", hash: "valide"},
+		{name: "même jeton rejoué", hash: "valide", wantErr: ErrInvalidRefreshToken},
+		{name: "jeton expiré", hash: "expire", wantErr: ErrInvalidRefreshToken},
+		{name: "jeton révoqué", hash: "revoque", wantErr: ErrInvalidRefreshToken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			id, err := repo.ConsumeRefreshToken(ctx, tt.hash, now)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("erreur = %v, attendu %v", err, tt.wantErr)
+			}
+			if tt.wantErr == nil && id != "membre-1" {
+				t.Errorf("membre = %q", id)
+			}
+		})
+	}
+
+	specs, err := repo.refreshTokens.Indexes().ListSpecifications(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ttl bool
+	for _, spec := range specs {
+		ttl = ttl || (spec.ExpireAfterSeconds != nil && *spec.ExpireAfterSeconds == 0)
+	}
+	if !ttl {
+		t.Error("index TTL absent : les jetons expirés resteraient en base")
+	}
+}
+
+// Deux requêtes présentent le même jeton au même instant : une seule doit obtenir une session.
+func TestMongoRefreshTokenConcurrentUse(t *testing.T) {
+	repo := newMongoRepo(t)
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	if err := repo.SaveRefreshToken(t.Context(), RefreshToken{Hash: "partage", MemberID: "membre-1", ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+
+	var wins atomic.Int32
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if _, err := repo.ConsumeRefreshToken(t.Context(), "partage", now); err == nil {
+				wins.Add(1)
+			} else if !errors.Is(err, ErrInvalidRefreshToken) {
+				t.Errorf("erreur inattendue : %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if got := wins.Load(); got != 1 {
+		t.Errorf("%d requêtes ont consommé le même jeton, une seule attendue", got)
+	}
+}

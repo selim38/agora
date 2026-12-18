@@ -278,6 +278,44 @@ func TestHandlerWaitlistAndSeats(t *testing.T) {
 	}
 }
 
+// Le frontend distingue une place attribuée depuis la liste d'attente par la seule présence de promotedAt.
+func TestHandlerPromotedAt(t *testing.T) {
+	srv, env := newTestServer(t)
+	ctx := t.Context()
+	for _, m := range []string{"m1", "m2"} {
+		if _, err := env.svc.Register(ctx, m, "atelier", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := env.svc.Register(ctx, "m3", "atelier", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.svc.Unregister(ctx, "m1", "atelier"); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name  string
+		token string
+		want  bool
+	}{
+		{name: "inscription directe : champ absent", token: "jeton-m2", want: false},
+		{name: "place attribuée depuis la liste : champ présent", token: "jeton-m3", want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := call(t, http.MethodGet, srv.URL+"/me/registrations", tt.token, nil)
+			regs := decodeBody[[]map[string]any](t, resp)
+			if len(regs) != 1 {
+				t.Fatalf("inscriptions = %v", regs)
+			}
+			if _, got := regs[0]["promotedAt"]; got != tt.want {
+				t.Errorf("promotedAt présent = %v, attendu %v : %v", got, tt.want, regs[0])
+			}
+		})
+	}
+}
+
 func TestHandlerTooManyAttempts(t *testing.T) {
 	srv, env := newTestServer(t)
 	env.svc.WithLoginLimiter(&fakeLimiter{n: 0})

@@ -64,6 +64,9 @@ type Registration struct {
 	RegisteredAt time.Time `json:"registeredAt"`
 	Status       string    `json:"status"`
 	Position     int       `json:"position,omitempty"` // rang dans la liste d'attente (1 = la prochaine place libérée)
+	// PromotedAt est la date à laquelle la place a été attribuée depuis la liste d'attente ;
+	// zéro (et absent du JSON) pour une inscription directe.
+	PromotedAt time.Time `json:"promotedAt,omitzero"`
 }
 
 // WaitlistEntry est une demande en liste d'attente. La plus ancienne est servie en premier.

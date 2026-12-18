@@ -350,6 +350,13 @@ func TestWaitlist(t *testing.T) {
 		if len(regs) != 1 || regs[0].Status != StatusConfirmed {
 			t.Errorf("m3 doit être confirmé : %+v", regs)
 		}
+		if len(regs) == 1 && !regs[0].PromotedAt.Equal(env.svc.clock()) {
+			t.Errorf("la promotion de m3 doit être datée : %+v", regs[0])
+		}
+		regs, _ = env.svc.Registrations(ctx, "m2")
+		if len(regs) != 1 || !regs[0].PromotedAt.IsZero() {
+			t.Errorf("une inscription directe n'a pas de date de promotion : %+v", regs)
+		}
 		regs, _ = env.svc.Registrations(ctx, "m4")
 		if len(regs) != 1 || regs[0].Position != 1 {
 			t.Errorf("m4 doit passer au rang 1 : %+v", regs)

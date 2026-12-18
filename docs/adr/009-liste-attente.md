@@ -18,4 +18,4 @@ Un événement complet renvoyait simplement « complet ». Or des places se lib�
 
 ## Conséquences
 - Si le service tombe entre le retrait de la demande et l'inscription, la demande est perdue et la place reste comptée comme prise (jamais de surréservation). Comme pour l'ADR 004, une transaction (replica set) supprimerait ce cas.
-- Le membre promu n'est pas encore prévenu : la suite naturelle est un événement « place attribuée » publié dans une file (SQS, NATS) et consommé par un service de notifications.
+- L'inscription obtenue par promotion garde sa date (`promotedAt`) : « Mon espace » l'affiche, et c'est le fait qu'un service de notifications publiera. Le membre promu n'est pas encore prévenu : la suite naturelle est un événement « place attribuée » publié dans une file (SQS, NATS) et consommé par un service de notifications.

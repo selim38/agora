@@ -8,6 +8,7 @@ import { EventRow, EventRowSkeleton } from "@/components/event-row";
 import { MemberBadge } from "@/components/member-badge";
 import { RegistrationForm } from "@/components/registration-form";
 import { getEventsByIds, type AgoraEvent } from "@/lib/events";
+import { registrationLabel } from "@/lib/format";
 import { getCurrentMember, getRecommendations, getRegistrations, getSeatStats, type Registration } from "@/lib/members";
 
 export const metadata: Metadata = { title: "Mon espace" };
@@ -117,7 +118,7 @@ async function MyRegistrations({ token }: { token: string }) {
             aside={
               <div className="space-y-2">
                 <p className={`text-sm font-semibold ${waiting ? "" : "text-outremer"}`}>
-                  {waiting ? `Liste d'attente, rang ${registration.position}` : "Place réservée"}
+                  {registrationLabel(registration)}
                 </p>
                 {upcoming && (
                   <div className="relative z-10">

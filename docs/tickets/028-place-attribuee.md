@@ -1,7 +1,7 @@
 # 028 · Le membre promu voit qu'une place lui a été attribuée
 
 - **Jalon** : J6
-- **Statut** : En cours
+- **Statut** : Terminé
 
 ## Besoin
 Quand une place se libère, `members` la donne au premier de la liste d'attente. Mais rien ne garde

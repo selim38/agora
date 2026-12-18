@@ -112,3 +112,10 @@ export function formatMonthYear(iso: string): string {
 export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
   return `${count} ${count > 1 ? plural : singular}`;
 }
+
+/** État d'une inscription dans « Mon espace » : réservée, attribuée depuis la liste d'attente, ou en attente. */
+export function registrationLabel(r: { status: "confirmed" | "waitlisted"; position?: number; promotedAt?: string }): string {
+  if (r.status === "waitlisted") return `Liste d'attente, rang ${r.position}`;
+  if (r.promotedAt) return `Place attribuée le ${formatDay(r.promotedAt)}, depuis la liste d'attente`;
+  return "Place réservée";
+}

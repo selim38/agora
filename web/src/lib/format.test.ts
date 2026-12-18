@@ -9,6 +9,7 @@ import {
   formatWeekday,
   groupByMonth,
   pluralize,
+  registrationLabel,
 } from "./format";
 
 describe("dates", () => {
@@ -71,5 +72,18 @@ describe("pluralize", () => {
     expect(pluralize(1, "place")).toBe("1 place");
     expect(pluralize(60, "place")).toBe("60 places");
     expect(pluralize(0, "place")).toBe("0 place");
+  });
+});
+
+describe("registrationLabel", () => {
+  it.each([
+    [{ status: "confirmed" as const }, "Place réservée"],
+    [{ status: "waitlisted" as const, position: 2 }, "Liste d'attente, rang 2"],
+    [
+      { status: "confirmed" as const, promotedAt: "2026-12-03T08:30:00Z" },
+      "Place attribuée le jeudi 3 décembre, depuis la liste d'attente",
+    ],
+  ])("%o → %s", (registration, want) => {
+    expect(registrationLabel(registration)).toBe(want);
   });
 });

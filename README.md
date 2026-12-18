@@ -121,7 +121,7 @@ Chaque page produit une trace qui traverse les trois composants jusqu'à MongoDB
 | POST | `/auth/refresh` | Échange un jeton de rafraîchissement contre une nouvelle session ; l'ancien ne sert plus (401 s'il est inconnu, expiré, révoqué ou déjà utilisé) |
 | POST | `/auth/logout` | Révoque le jeton de rafraîchissement → 204 |
 | GET | `/me` | Profil (Bearer) |
-| GET / POST | `/me/registrations` | Mes places et demandes en attente / s'inscrire (`"waitlist": true` pour rejoindre la liste si complet) |
+| GET / POST | `/me/registrations` | Mes places et demandes en attente (`promotedAt` si la place a été attribuée depuis la liste) / s'inscrire (`"waitlist": true` pour rejoindre la liste si complet) |
 | DELETE | `/me/registrations/{eventId}` | Libérer sa place (promeut la plus ancienne demande) ou quitter la liste → 204 |
 | GET | `/me/recommendations` | 3 événements suggérés, avec la raison et la source (`claude` ou `local`) |
 | GET | `/events/{eventId}/seats` | Places prises et longueur de la liste d'attente |
@@ -177,7 +177,7 @@ Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 - **Révocation des jetons** : un JWT reste valide jusqu'à son expiration (24 h). `members` émet déjà un jeton de rafraîchissement révocable, mais `web` ne s'en sert pas encore : il faut qu'il rafraîchisse la session pour qu'on puisse passer à des jetons d'accès de 15 min ([ADR 005](docs/adr/005-jwt.md), ticket 032).
 - **Limite de tentatives partagée** : elle est en mémoire, donc propre à chaque instance de `members`. Avec plusieurs instances, il faudrait Redis.
 - **Administration** : la création d'événements passe par l'API (`X-Admin-Key`), sans interface dédiée.
-- **Notifications** : un membre promu depuis la liste d'attente n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md)).
+- **Notifications** : un membre promu depuis la liste d'attente le voit dans « Mon espace » (l'inscription garde `promotedAt`), mais n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md), tickets 033 et 034).
 - **Alertes** : les métriques HTTP sont dans Prometheus, mais aucune règle d'alerte ne les surveille encore, et rien ne mesure le métier (places réservées, promotions, repli des recommandations) ([ADR 010](docs/adr/010-metriques-prometheus.md)).
 
 ## Structure

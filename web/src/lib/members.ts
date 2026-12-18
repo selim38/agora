@@ -21,6 +21,7 @@ export type Registration = {
   registeredAt: string;
   status: "confirmed" | "waitlisted";
   position?: number; // rang en liste d'attente
+  promotedAt?: string; // présent si la place a été attribuée depuis la liste d'attente
 };
 export type SeatStats = { eventId: string; taken: number; waitlist: number };
 export type Recommendations = {

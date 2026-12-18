@@ -285,7 +285,8 @@ func (s *Service) Unregister(ctx context.Context, memberID, eventID string) erro
 			// La place reste comptée comme prise : mieux vaut une place vide qu'une salle en surréservation.
 			return fmt.Errorf("promotion depuis la liste d'attente : %w", err)
 		}
-		promoted := Registration{MemberID: next.MemberID, EventID: eventID, RegisteredAt: s.clock(), Status: StatusConfirmed}
+		now := s.clock()
+		promoted := Registration{MemberID: next.MemberID, EventID: eventID, RegisteredAt: now, Status: StatusConfirmed, PromotedAt: now}
 		err = s.repo.AddRegistration(ctx, promoted)
 		if errors.Is(err, ErrAlreadyRegistered) {
 			continue // déjà inscrit par ailleurs : on passe à la demande suivante

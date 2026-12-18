@@ -58,6 +58,9 @@ type registrationDocument struct {
 	MemberID     string    `bson:"memberId"`
 	EventID      string    `bson:"eventId"`
 	RegisteredAt time.Time `bson:"registeredAt"`
+	// Pointeur : le champ n'existe que pour une place attribuée depuis la liste d'attente.
+	// Les inscriptions enregistrées avant lui se relisent donc sans migration.
+	PromotedAt *time.Time `bson:"promotedAt,omitempty"`
 }
 
 type waitlistDocument struct {
@@ -196,9 +199,11 @@ func (r *MongoRepository) DeleteRefreshToken(ctx context.Context, hash string) e
 
 // AddRegistration enregistre une inscription ; l'index unique refuse les doublons.
 func (r *MongoRepository) AddRegistration(ctx context.Context, reg Registration) error {
-	_, err := r.registrations.InsertOne(ctx, registrationDocument{
-		MemberID: reg.MemberID, EventID: reg.EventID, RegisteredAt: reg.RegisteredAt,
-	})
+	doc := registrationDocument{MemberID: reg.MemberID, EventID: reg.EventID, RegisteredAt: reg.RegisteredAt}
+	if !reg.PromotedAt.IsZero() {
+		doc.PromotedAt = &reg.PromotedAt
+	}
+	_, err := r.registrations.InsertOne(ctx, doc)
 	if mongo.IsDuplicateKeyError(err) {
 		return ErrAlreadyRegistered
 	}
@@ -235,9 +240,11 @@ func (r *MongoRepository) ListRegistrations(ctx context.Context, memberID string
 	}
 	out := make([]Registration, 0, len(docs))
 	for _, d := range docs {
-		out = append(out, Registration{
-			MemberID: d.MemberID, EventID: d.EventID, RegisteredAt: d.RegisteredAt.UTC(), Status: StatusConfirmed,
-		})
+		reg := Registration{MemberID: d.MemberID, EventID: d.EventID, RegisteredAt: d.RegisteredAt.UTC(), Status: StatusConfirmed}
+		if d.PromotedAt != nil {
+			reg.PromotedAt = d.PromotedAt.UTC()
+		}
+		out = append(out, reg)
 	}
 	return out, nil
 }

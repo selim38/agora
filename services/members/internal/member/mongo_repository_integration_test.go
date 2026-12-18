@@ -147,6 +147,19 @@ func TestMongoRegistrations(t *testing.T) {
 	if len(regs) != 2 || regs[0].EventID != "e2" {
 		t.Errorf("les plus récentes d'abord : %+v", regs)
 	}
+	for _, r := range regs {
+		if !r.PromotedAt.IsZero() {
+			t.Errorf("inscription directe relue avec une date de promotion : %+v", r)
+		}
+	}
+
+	promotedAt := t0.Add(5 * time.Hour)
+	if err := repo.AddRegistration(ctx, Registration{MemberID: "m2", EventID: "e1", RegisteredAt: promotedAt, PromotedAt: promotedAt}); err != nil {
+		t.Fatal(err)
+	}
+	if regs, err := repo.ListRegistrations(ctx, "m2"); err != nil || len(regs) != 1 || !regs[0].PromotedAt.Equal(promotedAt) {
+		t.Errorf("la date de promotion doit être relue : %+v, %v", regs, err)
+	}
 
 	if err := repo.RemoveRegistration(ctx, "m1", "e1"); err != nil {
 		t.Fatal(err)

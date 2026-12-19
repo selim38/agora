@@ -25,7 +25,6 @@ import (
 	"github.com/selim38/agora/services/members/internal/httpx"
 	"github.com/selim38/agora/services/members/internal/member"
 	"github.com/selim38/agora/services/members/internal/metrics"
-	"github.com/selim38/agora/services/members/internal/ratelimit"
 	"github.com/selim38/agora/services/members/internal/recommend"
 	"github.com/selim38/agora/services/members/internal/telemetry"
 )
@@ -85,11 +84,17 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	// 5 échecs de connexion en 15 minutes bloquent le compte visé jusqu'à la fin de la fenêtre.
+	// Les échecs sont dans MongoDB : la limite est commune à toutes les instances.
+	limiter := member.NewMongoLoginLimiter(client.Database(cfg.MongoDB), 5, 15*time.Minute, time.Now)
+	if err := limiter.EnsureIndexes(ctx); err != nil {
+		return err
+	}
+
 	tokens := auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL, cfg.RefreshTokenTTL, time.Now)
 	svc := member.NewService(repo, eventsclient.New(cfg.EventsAPIURL), tokens, time.Now, bcrypt.DefaultCost).
 		WithRecommender(newRecommender(cfg, logger)).
-		// 5 échecs de connexion en 15 minutes bloquent le compte visé jusqu'à la fin de la fenêtre.
-		WithLoginLimiter(ratelimit.NewFailureLimiter(5, 15*time.Minute, time.Now))
+		WithLoginLimiter(limiter)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

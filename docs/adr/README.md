@@ -14,3 +14,4 @@ Un ADR (*Architecture Decision Record*) consigne une décision structurante : le
 | [008](008-tracage-distribue.md) | Traçage distribué avec OpenTelemetry | Acceptée |
 | [009](009-liste-attente.md) | Liste d'attente et promotion automatique | Acceptée |
 | [010](010-metriques-prometheus.md) | Métriques avec Prometheus | Acceptée |
+| [011](011-limite-partagee-mongodb.md) | Limite de tentatives partagée dans MongoDB | Acceptée |

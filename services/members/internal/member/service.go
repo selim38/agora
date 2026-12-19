@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"strings"
 	"time"
@@ -41,12 +42,13 @@ type Repository interface {
 	ListWaitlist(ctx context.Context, memberID string) ([]Registration, error)
 }
 
-// LoginLimiter freine les attaques par force brute sur un compte.
+// LoginLimiter freine les attaques par force brute sur un compte. L'état est partagé entre
+// les instances du service, donc chaque appel peut échouer.
 type LoginLimiter interface {
 	// Allow indique si une tentative est permise pour cette clé, sinon le temps d'attente.
-	Allow(key string) (retryAfter time.Duration, ok bool)
-	Fail(key string)
-	Reset(key string)
+	Allow(ctx context.Context, key string) (retryAfter time.Duration, ok bool, err error)
+	Fail(ctx context.Context, key string) error
+	Reset(ctx context.Context, key string) error
 }
 
 // EventsClient interroge le service events. C'est la seule dépendance entre les deux services.
@@ -143,7 +145,13 @@ func (s *Service) SignUp(ctx context.Context, in SignUpInput) (Session, error) {
 func (s *Service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	email := normalizeEmail(in.Email)
 	if s.limiter != nil {
-		if wait, ok := s.limiter.Allow(email); !ok {
+		// Si la limite est illisible, on refuse la connexion : la laisser passer sans limite
+		// rouvrirait la force brute au moment où la base est en difficulté.
+		wait, ok, err := s.limiter.Allow(ctx, email)
+		if err != nil {
+			return Session{}, fmt.Errorf("limite de tentatives : %w", err)
+		}
+		if !ok {
 			return Session{}, &TooManyAttemptsError{RetryAfter: wait}
 		}
 	}
@@ -152,24 +160,32 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(in.Password))
-		s.loginFailed(email)
+		s.loginFailed(ctx, email)
 		return Session{}, ErrInvalidCredentials
 	case err != nil:
 		return Session{}, err
 	}
 	if bcrypt.CompareHashAndPassword(c.PasswordHash, []byte(in.Password)) != nil {
-		s.loginFailed(email)
+		s.loginFailed(ctx, email)
 		return Session{}, ErrInvalidCredentials
 	}
 	if s.limiter != nil {
-		s.limiter.Reset(email)
+		// Les mots de passe sont justes : une remise à zéro ratée ne doit pas refuser la connexion.
+		if err := s.limiter.Reset(ctx, email); err != nil {
+			slog.WarnContext(ctx, "remise à zéro de la limite de tentatives", "err", err)
+		}
 	}
 	return s.openSession(ctx, c.Member)
 }
 
-func (s *Service) loginFailed(email string) {
-	if s.limiter != nil {
-		s.limiter.Fail(email)
+// loginFailed compte un échec. Si le compte échoue, la réponse reste « identifiants invalides » :
+// c'est la vérité, et une erreur interne ici révélerait l'état de la base à celui qui devine.
+func (s *Service) loginFailed(ctx context.Context, email string) {
+	if s.limiter == nil {
+		return
+	}
+	if err := s.limiter.Fail(ctx, email); err != nil {
+		slog.WarnContext(ctx, "enregistrement d'un échec de connexion", "err", err)
 	}
 }
 

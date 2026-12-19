@@ -17,7 +17,7 @@ Projet personnel de démonstration, construit comme un produit réel : deux micr
 | **Ce que fait l'application** | Un visiteur consulte l'agenda et le filtre par thème. Un membre crée son compte, réserve une place sur le plan de salle, rejoint la liste d'attente si c'est complet (et récupère automatiquement une place libérée), exporte l'événement vers son agenda et reçoit 3 suggestions argumentées. |
 | **Architecture** | 2 services Go indépendants (chacun sa base) + un frontend Next.js qui sert de *Backend for Frontend*. Le navigateur ne parle jamais directement aux services. |
 | **Qualité** | Tests unitaires (fakes en mémoire), tests d'intégration sur un vrai MongoDB (testcontainers), tests HTTP de chaque route, test de bout en bout dans la CI, linters stricts. |
-| **Points techniques à regarder** | Réservation de place et promotion depuis la liste d'attente atomiques sous concurrence ([tests](services/members/internal/member/mongo_repository_integration_test.go)), JWT durci et limite de tentatives ([auth](services/members/internal/auth/token.go), [ratelimit](services/members/internal/ratelimit/ratelimit.go)), traçage de Next.js à MongoDB ([telemetry](services/members/internal/telemetry/telemetry.go)), LLM avec sortie JSON contrainte et repli automatique ([recommend](services/members/internal/recommend/claude.go)), Server Components + Suspense ([web](web/src/app/evenements/page.tsx)). |
+| **Points techniques à regarder** | Réservation de place et promotion depuis la liste d'attente atomiques sous concurrence ([tests](services/members/internal/member/mongo_repository_integration_test.go)), JWT durci et limite de tentatives ([auth](services/members/internal/auth/token.go), [limiteur](services/members/internal/member/mongo_login_limiter.go)), traçage de Next.js à MongoDB ([telemetry](services/members/internal/telemetry/telemetry.go)), LLM avec sortie JSON contrainte et repli automatique ([recommend](services/members/internal/recommend/claude.go)), Server Components + Suspense ([web](web/src/app/evenements/page.tsx)). |
 | **Interface** | Une identité construite sur le sujet : chaque page s'ouvre sur un bandeau outremer comme une affiche d'événement, et le plan de salle s'y remplit sous vos yeux ([design](docs/design.md)). |
 | **Décisions** | Chaque choix structurant est expliqué dans [docs/adr](docs/adr). |
 
@@ -175,7 +175,7 @@ Le projet a avancé par jalons et par tickets ([docs/tickets](docs/tickets)), un
 Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 
 - **Révocation des jetons** : un JWT reste valide jusqu'à son expiration (24 h). `members` émet déjà un jeton de rafraîchissement révocable, mais `web` ne s'en sert pas encore : il faut qu'il rafraîchisse la session pour qu'on puisse passer à des jetons d'accès de 15 min ([ADR 005](docs/adr/005-jwt.md), ticket 032).
-- **Limite de tentatives partagée** : elle est en mémoire, donc propre à chaque instance de `members`. Avec plusieurs instances, il faudrait Redis.
+- **Limite de tentatives** : les échecs sont dans MongoDB, donc communs à toutes les instances de `members` ([ADR 011](docs/adr/011-limite-partagee-mongodb.md)). Redis serait préférable à plusieurs milliers de connexions par seconde ; la vérification et l'enregistrement d'un échec ne sont pas atomiques (le dépassement est borné par les requêtes en vol).
 - **Administration** : la création d'événements passe par l'API (`X-Admin-Key`), sans interface dédiée.
 - **Notifications** : un membre promu depuis la liste d'attente le voit dans « Mon espace » (l'inscription garde `promotedAt`), mais n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md), tickets 033 et 034).
 - **Alertes** : les métriques HTTP sont dans Prometheus, mais aucune règle d'alerte ne les surveille encore, et rien ne mesure le métier (places réservées, promotions, repli des recommandations) ([ADR 010](docs/adr/010-metriques-prometheus.md)).
@@ -186,7 +186,7 @@ Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 agora/
 ├── services/
 │   ├── events/          cmd/ (serveur, seed) · internal/ (config, event, httpx, metrics, telemetry)
-│   └── members/         cmd/ (serveur, seed) · internal/ (auth, config, eventsclient, httpx, member, metrics, ratelimit, recommend, telemetry)
+│   └── members/         cmd/ (serveur, seed) · internal/ (auth, config, eventsclient, httpx, member, metrics, recommend, telemetry)
 ├── web/                 src/app (pages, Server Actions) · src/components · src/lib (accès API, session, formats)
 ├── docs/                adr/ · tickets/ · deploiement-aws.md
 ├── deploy/              prometheus.yml

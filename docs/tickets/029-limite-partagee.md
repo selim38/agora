@@ -1,7 +1,7 @@
 # 029 · Limite de tentatives partagée entre instances
 
 - **Jalon** : J6
-- **Statut** : En cours
+- **Statut** : Terminé
 
 ## Besoin
 La limite de tentatives de connexion (5 échecs en 15 minutes par adresse e-mail) vit dans la

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/testcontainers/testcontainers-go/modules/mongodb"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
@@ -410,4 +411,149 @@ func TestMongoRefreshTokenConcurrentUse(t *testing.T) {
 	if got := wins.Load(); got != 1 {
 		t.Errorf("%d requêtes ont consommé le même jeton, une seule attendue", got)
 	}
+}
+
+// newLimiters crée n limiteurs (n instances du service) sur une base vierge ; l'horloge de départ est l'heure réelle, car l'index TTL
+// de MongoDB supprimerait tout échec daté trop loin dans le passé.
+func newLimiters(t *testing.T, maxFailures int, window time.Duration, n int) (*clockStub, []*MongoLoginLimiter) {
+	t.Helper()
+	if err := testDB.Drop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	c := &clockStub{t: time.Now().Truncate(time.Second)} // MongoDB garde la milliseconde
+	limiters := make([]*MongoLoginLimiter, n)
+	for i := range limiters {
+		limiters[i] = NewMongoLoginLimiter(testDB, maxFailures, window, c.now)
+	}
+	if err := limiters[0].EnsureIndexes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return c, limiters
+}
+
+type clockStub struct{ t time.Time }
+
+func (c *clockStub) now() time.Time          { return c.t }
+func (c *clockStub) advance(d time.Duration) { c.t = c.t.Add(d) }
+
+func mustAllow(t *testing.T, l *MongoLoginLimiter, key string) (time.Duration, bool) {
+	t.Helper()
+	wait, ok, err := l.Allow(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wait, ok
+}
+
+func mustFail(t *testing.T, l *MongoLoginLimiter, key string) {
+	t.Helper()
+	if err := l.Fail(t.Context(), key); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoginLimiterBlocksThenRecovers(t *testing.T) {
+	c, ls := newLimiters(t, 3, 15*time.Minute, 1)
+	l := ls[0]
+	for i := range 3 {
+		if _, ok := mustAllow(t, l, "a@exemple.test"); !ok {
+			t.Fatalf("tentative %d refusée trop tôt", i+1)
+		}
+		mustFail(t, l, "a@exemple.test")
+		c.advance(time.Minute)
+	}
+	wait, ok := mustAllow(t, l, "a@exemple.test")
+	if ok {
+		t.Fatal("la 4e tentative doit être refusée")
+	}
+	// Premier échec il y a 3 minutes : il reste 12 minutes.
+	if wait != 12*time.Minute {
+		t.Errorf("attente = %v, attendu 12m", wait)
+	}
+	if _, ok := mustAllow(t, l, "b@exemple.test"); !ok {
+		t.Error("une autre adresse ne doit pas être bloquée")
+	}
+	c.advance(12 * time.Minute)
+	if _, ok := mustAllow(t, l, "a@exemple.test"); !ok {
+		t.Error("le plus ancien échec est sorti de la fenêtre : la tentative doit être permise")
+	}
+}
+
+func TestLoginLimiterReset(t *testing.T) {
+	_, ls := newLimiters(t, 2, time.Hour, 1)
+	l := ls[0]
+	mustFail(t, l, "a")
+	mustFail(t, l, "a")
+	mustFail(t, l, "b")
+	if _, ok := mustAllow(t, l, "a"); ok {
+		t.Fatal("doit être bloqué")
+	}
+	if err := l.Reset(t.Context(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := mustAllow(t, l, "a"); !ok {
+		t.Error("après une connexion réussie, l'historique repart de zéro")
+	}
+	mustFail(t, l, "b")
+	if _, ok := mustAllow(t, l, "b"); ok {
+		t.Error("la remise à zéro de « a » ne doit pas toucher « b »")
+	}
+}
+
+// C'est la raison d'être du ticket : deux instances du service (deux limiteurs sur la même base)
+// comptent les échecs ensemble. Avec l'ancien limiteur en mémoire, chacune aurait laissé passer 3 essais.
+func TestLoginLimiterIsSharedBetweenInstances(t *testing.T) {
+	_, ls := newLimiters(t, 3, time.Hour, 2)
+	mustFail(t, ls[0], "a")
+	mustFail(t, ls[1], "a")
+	mustFail(t, ls[0], "a")
+	if _, ok := mustAllow(t, ls[1], "a"); ok {
+		t.Error("3 échecs répartis sur 2 instances doivent bloquer la clé sur les deux")
+	}
+}
+
+// Un échec sorti de la fenêtre ne bloque plus, même si MongoDB ne l'a pas encore supprimé (son moniteur TTL
+// ne passe qu'une fois par minute) : le document est ici toujours en base.
+func TestLoginLimiterIgnoresExpiredFailuresStillInBase(t *testing.T) {
+	c, ls := newLimiters(t, 1, 10*time.Minute, 1)
+	mustFail(t, ls[0], "a")
+	c.advance(11 * time.Minute)
+	if _, ok := mustAllow(t, ls[0], "a"); !ok {
+		t.Error("l'échec a plus de 10 minutes : il ne doit plus compter")
+	}
+	n, err := ls[0].failures.CountDocuments(t.Context(), bson.D{})
+	if err != nil || n != 1 {
+		t.Fatalf("le document doit encore être en base pour que ce test prouve quelque chose : %d, %v", n, err)
+	}
+}
+
+func TestLoginLimiterConcurrentFailures(t *testing.T) {
+	_, ls := newLimiters(t, 1000, time.Hour, 2)
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Go(func() {
+			if err := ls[i%2].Fail(t.Context(), "même-clé"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	n, err := ls[0].failures.CountDocuments(t.Context(), bson.D{{Key: "key", Value: "même-clé"}})
+	if err != nil || n != 40 {
+		t.Errorf("%d échecs enregistrés (%v), attendu 40", n, err)
+	}
+}
+
+func TestLoginLimiterTTLIndex(t *testing.T) {
+	_, ls := newLimiters(t, 5, 15*time.Minute, 1)
+	specs, err := ls[0].failures.Indexes().ListSpecifications(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range specs {
+		if s.ExpireAfterSeconds != nil && *s.ExpireAfterSeconds == 900 {
+			return
+		}
+	}
+	t.Errorf("index TTL de 900 s absent : %+v", specs)
 }

@@ -425,20 +425,33 @@ func TestSeatStatsInput(t *testing.T) {
 	}
 }
 
-// fakeLimiter bloque après n échecs, sans notion de temps.
+// fakeLimiter bloque après n échecs, sans notion de temps. Les champs *Err simulent une base en panne.
 type fakeLimiter struct {
-	n, fails int
-	resets   int
+	n, fails                    int
+	resets                      int
+	allowErr, failErr, resetErr error
 }
 
-func (f *fakeLimiter) Allow(string) (time.Duration, bool) {
-	if f.fails >= f.n {
-		return 10 * time.Minute, false
+func (f *fakeLimiter) Allow(context.Context, string) (time.Duration, bool, error) {
+	if f.allowErr != nil {
+		return 0, false, f.allowErr
 	}
-	return 0, true
+	if f.fails >= f.n {
+		return 10 * time.Minute, false, nil
+	}
+	return 0, true, nil
 }
-func (f *fakeLimiter) Fail(string)  { f.fails++ }
-func (f *fakeLimiter) Reset(string) { f.fails = 0; f.resets++ }
+
+func (f *fakeLimiter) Fail(context.Context, string) error {
+	f.fails++
+	return f.failErr
+}
+
+func (f *fakeLimiter) Reset(context.Context, string) error {
+	f.fails = 0
+	f.resets++
+	return f.resetErr
+}
 
 func TestLoginLimiter(t *testing.T) {
 	ctx := context.Background()
@@ -472,6 +485,40 @@ func TestLoginLimiter(t *testing.T) {
 	_, _ = env.svc.Login(ctx, LoginInput{Email: "inconnu@exemple.test", Password: "x"})
 	if lim.fails != 1 {
 		t.Errorf("échecs = %d, attendu 1", lim.fails)
+	}
+}
+
+// Une limite illisible refuse la connexion ; une limite qu'on ne peut pas écrire ne change pas la réponse.
+func TestLoginLimiterFailures(t *testing.T) {
+	ctx := context.Background()
+	storeDown := errors.New("mongo injoignable")
+	tests := []struct {
+		name    string
+		limiter *fakeLimiter
+		input   LoginInput
+		wantErr error
+	}{
+		{"lecture impossible : connexion refusée même avec le bon mot de passe",
+			&fakeLimiter{n: 5, allowErr: storeDown}, LoginInput{Email: "camille.martin@exemple.test", Password: "un-mot-de-passe-solide"}, storeDown},
+		{"échec non enregistré : toujours « identifiants invalides »",
+			&fakeLimiter{n: 5, failErr: storeDown}, LoginInput{Email: "camille.martin@exemple.test", Password: "mauvais"}, ErrInvalidCredentials},
+		{"échec non enregistré, e-mail inconnu : toujours « identifiants invalides »",
+			&fakeLimiter{n: 5, failErr: storeDown}, LoginInput{Email: "inconnu@exemple.test", Password: "x"}, ErrInvalidCredentials},
+		{"remise à zéro impossible : la connexion réussit",
+			&fakeLimiter{n: 5, resetErr: storeDown}, LoginInput{Email: "camille.martin@exemple.test", Password: "un-mot-de-passe-solide"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv()
+			if _, err := env.svc.SignUp(ctx, validSignUp()); err != nil {
+				t.Fatal(err)
+			}
+			env.svc.WithLoginLimiter(tt.limiter)
+			_, err := env.svc.Login(ctx, tt.input)
+			if tt.wantErr == nil && err != nil || tt.wantErr != nil && !errors.Is(err, tt.wantErr) {
+				t.Errorf("erreur = %v, attendu %v", err, tt.wantErr)
+			}
+		})
 	}
 }
 

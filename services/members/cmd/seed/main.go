@@ -26,7 +26,10 @@ import (
 const (
 	demoEmail    = "demo@agora.test"
 	demoPassword = "agora-demo-2026" //nolint:gosec // identifiant de démonstration public, documenté dans le README
-	attendees    = 160
+	// Compte d'administration de démonstration : aucune route ne crée d'administrateur, seul le seed le fait.
+	adminEmail    = "admin@agora.test"
+	adminPassword = "agora-admin-2026" //nolint:gosec // identifiant de démonstration public, documenté dans le README
+	attendees     = 160
 )
 
 // Taux de remplissage des événements à venir, dans l'ordre chronologique. Le plus petit événement
@@ -70,6 +73,11 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	events := eventsclient.New(cfg.EventsAPIURL)
+	// Avant le compte de démo : une base remplie par une version précédente du seed reçoit quand même
+	// son administrateur.
+	if err := createAdmin(ctx, repo); err != nil {
+		return err
+	}
 	svc := member.NewService(repo, events, auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL, cfg.RefreshTokenTTL, time.Now), time.Now, bcrypt.DefaultCost)
 
 	session, err := svc.SignUp(ctx, member.SignUpInput{
@@ -98,6 +106,25 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	logger.Info("données de démonstration créées", "membres", len(ids)+1, "evenements", len(upcoming))
+	return nil
+}
+
+// createAdmin crée le compte d'administration s'il n'existe pas encore.
+func createAdmin(ctx context.Context, repo *member.MongoRepository) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte(adminPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	_, err = repo.CreateMember(ctx, member.Credentials{
+		Member: member.Member{
+			Email: adminEmail, FirstName: "Alex", LastName: "Admin", Company: "Agora",
+			Interests: []string{}, CreatedAt: time.Now().UTC(), IsAdmin: true,
+		},
+		PasswordHash: hash,
+	})
+	if err != nil && !errors.Is(err, member.ErrEmailTaken) {
+		return fmt.Errorf("compte d'administration : %w", err)
+	}
 	return nil
 }
 

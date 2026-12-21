@@ -12,6 +12,7 @@ export type Member = {
   company: string;
   interests: string[];
   createdAt: string;
+  isAdmin: boolean; // ouvre /admin ; aucune route ne permet de se l'attribuer
 };
 
 export type Session = { token: string; expiresAt: string; member: Member };

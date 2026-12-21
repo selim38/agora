@@ -41,6 +41,8 @@ type memberDocument struct {
 	Company      string        `bson:"company"`
 	Interests    []string      `bson:"interests"`
 	CreatedAt    time.Time     `bson:"createdAt"`
+	// omitempty : seuls les administrateurs portent le champ, les comptes existants se relisent sans migration.
+	IsAdmin bool `bson:"isAdmin,omitempty"`
 }
 
 func (d memberDocument) toMember() Member {
@@ -50,7 +52,7 @@ func (d memberDocument) toMember() Member {
 	}
 	return Member{
 		ID: d.ID.Hex(), Email: d.Email, FirstName: d.FirstName, LastName: d.LastName,
-		Company: d.Company, Interests: interests, CreatedAt: d.CreatedAt.UTC(),
+		Company: d.Company, Interests: interests, CreatedAt: d.CreatedAt.UTC(), IsAdmin: d.IsAdmin,
 	}
 }
 
@@ -119,7 +121,7 @@ func (r *MongoRepository) CreateMember(ctx context.Context, c Credentials) (Memb
 	doc := memberDocument{
 		ID: bson.NewObjectID(), Email: c.Member.Email, PasswordHash: c.PasswordHash,
 		FirstName: c.Member.FirstName, LastName: c.Member.LastName, Company: c.Member.Company,
-		Interests: c.Member.Interests, CreatedAt: c.Member.CreatedAt,
+		Interests: c.Member.Interests, CreatedAt: c.Member.CreatedAt, IsAdmin: c.Member.IsAdmin,
 	}
 	if doc.Interests == nil {
 		doc.Interests = []string{}

@@ -45,6 +45,12 @@ status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$MEMBERS/me/registratio
 recs=$(curl -fsS "$MEMBERS/me/recommendations" -H "Authorization: Bearer $token")
 grep -q '"recommendations"' <<<"$recs" && pass "recommandations" || fail "recommandations"
 
+me=$(curl -fsS "$MEMBERS/me" -H "Authorization: Bearer $token")
+grep -q '"isAdmin":false' <<<"$me" && pass "le compte de démo n'est pas administrateur" || fail "compte de démo : $me"
+admin=$(curl -fsS -X POST "$MEMBERS/auth/login" -H 'Content-Type: application/json' \
+  -d '{"email":"admin@agora.test","password":"agora-admin-2026"}')
+grep -q '"isAdmin":true' <<<"$admin" && pass "connexion du compte d'administration" || fail "compte d'administration absent"
+
 status=$(curl -s -o /dev/null -w '%{http_code}' "$MEMBERS/me")
 [ "$status" = 401 ] && pass "route protégée sans jeton : 401" || fail "route protégée : statut $status"
 

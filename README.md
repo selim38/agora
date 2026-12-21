@@ -29,7 +29,7 @@ Prérequis : Docker.
 docker compose up --build
 ```
 
-Puis ouvrir **http://localhost:3000**. Compte de démonstration : `demo@agora.test` / `agora-demo-2026`.
+Puis ouvrir **http://localhost:3000**. Compte de démonstration : `demo@agora.test` / `agora-demo-2026`. Compte d'administration (page **/admin**, lien depuis « Mon espace ») : `admin@agora.test` / `agora-admin-2026`.
 
 Les données de démonstration (15 événements, 160 participants fictifs, des salles plus ou moins pleines dont une complète avec liste d'attente) sont créées automatiquement au premier lancement. Les traces des requêtes sont visibles dans Jaeger sur **http://localhost:16686**, les métriques (débit, erreurs, latence par route) dans Prometheus sur **http://localhost:9090**. Pour activer les recommandations par l'API Claude, copier `.env.example` en `.env` et renseigner `ANTHROPIC_API_KEY` ; sans clé, un algorithme local prend le relais.
 
@@ -120,7 +120,7 @@ Chaque page produit une trace qui traverse les trois composants jusqu'à MongoDB
 | POST | `/auth/login` | Connexion → jeton d'accès et jeton de rafraîchissement (même erreur si e-mail inconnu ou mot de passe faux ; 429 après 5 échecs en 15 min) |
 | POST | `/auth/refresh` | Échange un jeton de rafraîchissement contre une nouvelle session ; l'ancien ne sert plus (401 s'il est inconnu, expiré, révoqué ou déjà utilisé) |
 | POST | `/auth/logout` | Révoque le jeton de rafraîchissement → 204 |
-| GET | `/me` | Profil (Bearer) |
+| GET | `/me` | Profil (Bearer), dont `isAdmin` : aucune route ne donne ce rôle, seule la commande `seed` crée un administrateur |
 | GET / POST | `/me/registrations` | Mes places et demandes en attente (`promotedAt` si la place a été attribuée depuis la liste) / s'inscrire (`"waitlist": true` pour rejoindre la liste si complet) |
 | DELETE | `/me/registrations/{eventId}` | Libérer sa place (promeut la plus ancienne demande) ou quitter la liste → 204 |
 | GET | `/me/recommendations` | 3 événements suggérés, avec la raison et la source (`claude` ou `local`) |
@@ -165,6 +165,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | [008](docs/adr/008-tracage-distribue.md) | Traçage distribué avec OpenTelemetry |
 | [009](docs/adr/009-liste-attente.md) | Liste d'attente et promotion automatique |
 | [010](docs/adr/010-metriques-prometheus.md) | Métriques avec Prometheus |
+| [011](docs/adr/011-limite-partagee-mongodb.md) | Limite de tentatives de connexion partagée dans MongoDB |
 
 ## Méthode de travail
 
@@ -176,7 +177,7 @@ Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 
 - **Révocation des jetons** : un JWT reste valide jusqu'à son expiration (24 h). `members` émet déjà un jeton de rafraîchissement révocable, mais `web` ne s'en sert pas encore : il faut qu'il rafraîchisse la session pour qu'on puisse passer à des jetons d'accès de 15 min ([ADR 005](docs/adr/005-jwt.md), ticket 032).
 - **Limite de tentatives** : les échecs sont dans MongoDB, donc communs à toutes les instances de `members` ([ADR 011](docs/adr/011-limite-partagee-mongodb.md)). Redis serait préférable à plusieurs milliers de connexions par seconde ; la vérification et l'enregistrement d'un échec ne sont pas atomiques (le dépassement est borné par les requêtes en vol).
-- **Administration** : la création d'événements passe par l'API (`X-Admin-Key`), sans interface dédiée.
+- **Administration** : la page `/admin` montre l'agenda complet et l'occupation des salles aux administrateurs, mais créer, modifier ou supprimer un événement passe encore par l'API (`X-Admin-Key`) (tickets 035 et 036). Un administrateur se crée par la commande `seed`, pas depuis l'interface.
 - **Notifications** : un membre promu depuis la liste d'attente le voit dans « Mon espace » (l'inscription garde `promotedAt`), mais n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md), tickets 033 et 034).
 - **Alertes** : les métriques HTTP sont dans Prometheus, mais aucune règle d'alerte ne les surveille encore, et rien ne mesure le métier (places réservées, promotions, repli des recommandations) ([ADR 010](docs/adr/010-metriques-prometheus.md)).
 

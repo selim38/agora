@@ -19,6 +19,9 @@ type Member struct {
 	Company   string    `json:"company"`
 	Interests []string  `json:"interests"`
 	CreatedAt time.Time `json:"createdAt"`
+	// IsAdmin ouvre l'administration de l'agenda dans web. Aucune route ne le modifie : seule la
+	// commande seed crée un administrateur.
+	IsAdmin bool `json:"isAdmin"`
 }
 
 // Credentials associe un membre au hash de son mot de passe. Usage interne uniquement.

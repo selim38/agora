@@ -110,6 +110,10 @@ func TestHandlerSignUpAndLogin(t *testing.T) {
 		{name: "doublon d'e-mail", method: http.MethodPost, path: "/members", body: validSignUp(), want: http.StatusConflict},
 		{name: "inscription invalide", method: http.MethodPost, path: "/members", body: SignUpInput{Email: "x"}, want: http.StatusBadRequest},
 		{name: "inscription JSON cassé", method: http.MethodPost, path: "/members", body: `{`, want: http.StatusBadRequest},
+		// Le champ est inconnu de SignUpInput : on ne se déclare pas administrateur en créant son compte.
+		{name: "inscription qui se déclare administrateur", method: http.MethodPost, path: "/members",
+			body: `{"email":"pirate@exemple.test","password":"un-mot-de-passe-solide","firstName":"Pi","lastName":"Rate","isAdmin":true}`,
+			want: http.StatusBadRequest},
 		{name: "mauvais mot de passe", method: http.MethodPost, path: "/auth/login", body: LoginInput{Email: "camille.martin@exemple.test", Password: "faux-mot-de-passe"}, want: http.StatusUnauthorized},
 		{name: "connexion JSON cassé", method: http.MethodPost, path: "/auth/login", body: `pas du json`, want: http.StatusBadRequest},
 	}
@@ -147,7 +151,7 @@ func TestHandlerProtectedRoutes(t *testing.T) {
 
 	t.Run("profil", func(t *testing.T) {
 		resp := call(t, http.MethodGet, srv.URL+"/me", token, nil)
-		if m := decodeBody[Member](t, resp); m.ID != session.Member.ID {
+		if m := decodeBody[Member](t, resp); m.ID != session.Member.ID || m.IsAdmin {
 			t.Errorf("profil inattendu : %+v", m)
 		}
 	})

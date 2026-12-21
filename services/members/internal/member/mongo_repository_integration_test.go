@@ -116,8 +116,18 @@ func TestMongoMembers(t *testing.T) {
 	}
 
 	m, err := repo.GetMember(ctx, created.ID)
-	if err != nil || m.Email != "camille@exemple.test" || m.Interests[0] != "finance" {
+	if err != nil || m.Email != "camille@exemple.test" || m.Interests[0] != "finance" || m.IsAdmin {
 		t.Errorf("GetMember = %+v, %v", m, err)
+	}
+
+	admin := sampleCredentials("admin@exemple.test")
+	admin.Member.IsAdmin = true
+	createdAdmin, err := repo.CreateMember(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := repo.GetMember(ctx, createdAdmin.ID); err != nil || !m.IsAdmin {
+		t.Errorf("administrateur relu = %+v, %v", m, err)
 	}
 	if _, err := repo.GetMember(ctx, "000000000000000000000099"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("membre absent : %v", err)

@@ -43,11 +43,18 @@ async function Account() {
           <p className="mt-4 max-w-xl text-lg text-brume">
             Vos réservations, votre rang en liste d&apos;attente et des événements choisis pour vous.
           </p>
-          <form action={logoutAction} className="mt-6">
-            <button type="submit" className="text-sm font-medium underline underline-offset-4">
-              Se déconnecter
-            </button>
-          </form>
+          <div className="mt-6 flex gap-6 text-sm font-medium">
+            {member.isAdmin && (
+              <Link href="/admin" className="underline underline-offset-4">
+                Administration
+              </Link>
+            )}
+            <form action={logoutAction}>
+              <button type="submit" className="underline underline-offset-4">
+                Se déconnecter
+              </button>
+            </form>
+          </div>
         </div>
       </Bandeau>
 

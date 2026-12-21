@@ -65,10 +65,12 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 027 | [Jeton de rafraîchissement révocable (service members)](027-jeton-rafraichissement.md) | J6 | Terminé |
 | 028 | [Le membre promu voit qu'une place lui a été attribuée](028-place-attribuee.md) | J6 | Terminé |
 | 029 | [Limite de tentatives partagée entre instances (MongoDB)](029-limite-partagee.md) | J6 | Terminé |
-| 030 | Interface d'administration des événements | J6 | À faire |
+| 030 | [Rôle administrateur et page /admin en lecture](030-role-admin.md) | J6 | En cours |
 | 031 | Règles d'alerte et métriques métier (places, promotions, repli des recommandations) | J6 | À faire |
 | 032 | Jetons d'accès de 15 min et rafraîchissement de la session par `web` | J6 | À faire |
 | 033 | Publier l'événement « place attribuée » dans une file (boîte d'envoi MongoDB, NATS) | J6 | À faire |
 | 034 | Service de notifications : prévenir par e-mail le membre promu | J6 | À faire |
+| 035 | Administration : créer un événement depuis `/admin` (Server Action, clé gardée par `web`) | J6 | À faire |
+| 036 | Administration : modifier et supprimer un événement (que deviennent les inscrits ?) | J6 | À faire |
 
 Le détail d'un ticket J6 est écrit dans `NNN-nom.md` au moment où il passe « En cours ».

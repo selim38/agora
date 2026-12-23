@@ -1,7 +1,8 @@
 // Package metrics expose les métriques Prometheus du service : débit, erreurs et durée de chaque
-// route HTTP, plus celles du runtime Go et du processus (voir docs/adr/010).
+// route HTTP, les faits métier, et l'état du runtime Go et du processus (voir docs/adr/010).
 //
-// Ce paquet est dupliqué dans chaque service, comme httpx et telemetry (voir docs/adr/001).
+// metrics.go est dupliqué dans chaque service, comme httpx et telemetry (voir docs/adr/001) ;
+// business.go est propre à members.
 package metrics
 
 import (

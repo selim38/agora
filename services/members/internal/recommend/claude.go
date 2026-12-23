@@ -22,11 +22,18 @@ type Claude struct {
 	client   anthropic.Client
 	model    string
 	fallback member.Recommender
+	metrics  Metrics
 	log      *slog.Logger
 }
 
+// Metrics compte les demandes et les replis : vu de l'extérieur, un repli ressemble à un succès.
+type Metrics interface {
+	ClaudeAsked()
+	ClaudeFellBack()
+}
+
 // NewClaude crée le moteur. Options supplémentaires : utiles aux tests (URL d'un faux serveur).
-func NewClaude(apiKey, model string, fallback member.Recommender, log *slog.Logger, opts ...option.RequestOption) *Claude {
+func NewClaude(apiKey, model string, fallback member.Recommender, metrics Metrics, log *slog.Logger, opts ...option.RequestOption) *Claude {
 	base := []option.RequestOption{
 		option.WithAPIKey(apiKey),
 		option.WithRequestTimeout(12 * time.Second),
@@ -36,6 +43,7 @@ func NewClaude(apiKey, model string, fallback member.Recommender, log *slog.Logg
 		client:   anthropic.NewClient(append(base, opts...)...),
 		model:    model,
 		fallback: fallback,
+		metrics:  metrics,
 		log:      log,
 	}
 }
@@ -78,8 +86,10 @@ type promptEvent struct {
 
 // Recommend implémente member.Recommender.
 func (c *Claude) Recommend(ctx context.Context, m member.Member, registered []string, upcoming []member.EventInfo) ([]member.Recommendation, string, error) {
+	c.metrics.ClaudeAsked()
 	recs, err := c.ask(ctx, m, upcoming)
 	if err != nil {
+		c.metrics.ClaudeFellBack()
 		c.log.WarnContext(ctx, "recommandations Claude indisponibles, repli sur l'algorithme local", "err", err)
 		return c.fallback.Recommend(ctx, m, registered, upcoming)
 	}

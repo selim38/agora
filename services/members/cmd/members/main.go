@@ -91,10 +91,14 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	registry := metrics.NewRegistry()
+	business := metrics.NewBusiness(registry)
+
 	tokens := auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL, cfg.RefreshTokenTTL, time.Now)
 	svc := member.NewService(repo, eventsclient.New(cfg.EventsAPIURL), tokens, time.Now, bcrypt.DefaultCost).
-		WithRecommender(newRecommender(cfg, logger)).
-		WithLoginLimiter(limiter)
+		WithRecommender(newRecommender(cfg, business, logger)).
+		WithLoginLimiter(limiter).
+		WithMetrics(business)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -107,8 +111,7 @@ func run(logger *slog.Logger) error {
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
-	// Métriques Prometheus : débit, erreurs et durée par route (voir docs/adr/010).
-	registry := metrics.NewRegistry()
+	// Métriques Prometheus : routes HTTP et faits métier (voir docs/adr/010).
 	httpMetrics := metrics.NewHTTP(registry)
 	mux.Handle("GET /metrics", metrics.Handler(registry))
 	member.NewHandler(svc, tokens, auth.MemberID).Register(mux)
@@ -147,14 +150,14 @@ func run(logger *slog.Logger) error {
 	return nil
 }
 
-func newRecommender(cfg config.Config, logger *slog.Logger) member.Recommender {
+func newRecommender(cfg config.Config, business *metrics.Business, logger *slog.Logger) member.Recommender {
 	if cfg.AnthropicKey == "" {
 		logger.Info("ANTHROPIC_API_KEY absente : recommandations par l'algorithme local")
 		return recommend.Local{}
 	}
 	logger.Info("recommandations par l'API Claude", "model", cfg.AnthropicModel)
 	// Transport instrumenté : l'appel à l'API Claude apparaît dans la trace, avec sa durée.
-	return recommend.NewClaude(cfg.AnthropicKey, cfg.AnthropicModel, recommend.Local{}, logger,
+	return recommend.NewClaude(cfg.AnthropicKey, cfg.AnthropicModel, recommend.Local{}, business, logger,
 		option.WithHTTPClient(&http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}))
 }
 

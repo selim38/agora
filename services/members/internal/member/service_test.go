@@ -405,6 +405,56 @@ func TestPromotionSkipsMemberAlreadyRegistered(t *testing.T) {
 	}
 }
 
+func TestMetricsCountOnlyWhatHappened(t *testing.T) {
+	register := func(memberID string, waitlist bool) func(*Service) error {
+		return func(s *Service) error {
+			_, err := s.Register(context.Background(), memberID, "atelier", waitlist)
+			return err
+		}
+	}
+	unregister := func(memberID string) func(*Service) error {
+		return func(s *Service) error { return s.Unregister(context.Background(), memberID, "atelier") }
+	}
+	full := []func(*Service) error{register("m1", false), register("m2", false)} // « atelier » : 2 places
+	waiting := append(slices.Clone(full), register("m3", true))
+
+	tests := []struct {
+		name    string
+		before  []func(*Service) error
+		action  func(*Service) error
+		wantErr error
+		want    fakeMetrics // ce que l'action ajoute
+	}{
+		{"place réservée", nil, register("m1", false), nil, fakeMetrics{reserved: 1}},
+		{"doublon", full[:1], register("m1", false), ErrAlreadyRegistered, fakeMetrics{}},
+		{"complet, sans liste d'attente", full, register("m3", false), ErrEventFull, fakeMetrics{}},
+		{"complet, avec liste d'attente", full, register("m3", true), nil, fakeMetrics{waitlisted: 1}},
+		{"déjà en liste d'attente", waiting, register("m3", true), ErrAlreadyWaitlisted, fakeMetrics{}},
+		{"place libérée puis attribuée", waiting, unregister("m1"), nil, fakeMetrics{promoted: 1}},
+		{"place libérée, personne n'attend", full, unregister("m1"), nil, fakeMetrics{}},
+		{"départ de la liste d'attente", waiting, unregister("m3"), nil, fakeMetrics{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv()
+			for _, step := range tt.before {
+				if err := step(env.svc); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var got fakeMetrics
+			env.svc.WithMetrics(&got)
+
+			if err := tt.action(env.svc); !errors.Is(err, tt.wantErr) {
+				t.Fatalf("erreur = %v, attendu %v", err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("compteurs = %+v, attendu %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSeatStatsInput(t *testing.T) {
 	env := newTestEnv()
 	st, err := env.svc.SeatStats(context.Background(), []string{" a ", "a", "", "b"})

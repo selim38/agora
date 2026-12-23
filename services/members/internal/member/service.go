@@ -67,6 +67,20 @@ type TokenIssuer interface {
 	HashRefresh(raw string) string
 }
 
+// Metrics compte les faits métier (voir le paquet metrics). Le service ne connaît pas Prometheus.
+type Metrics interface {
+	SeatReserved()
+	SeatPromoted()
+	WaitlistJoined()
+}
+
+// noMetrics est utilisé tant que WithMetrics n'est pas appelé.
+type noMetrics struct{}
+
+func (noMetrics) SeatReserved()   {}
+func (noMetrics) SeatPromoted()   {}
+func (noMetrics) WaitlistJoined() {}
+
 // Session est renvoyée après une inscription, une connexion ou un rafraîchissement réussi.
 type Session struct {
 	Token            string    `json:"token"`
@@ -95,6 +109,13 @@ type Service struct {
 	dummyHash   []byte
 	recommender Recommender  // facultatif (voir WithRecommender)
 	limiter     LoginLimiter // facultatif (voir WithLoginLimiter)
+	metrics     Metrics      // sans effet par défaut (voir WithMetrics)
+}
+
+// WithMetrics branche le comptage des faits métier.
+func (s *Service) WithMetrics(m Metrics) *Service {
+	s.metrics = m
+	return s
 }
 
 // WithLoginLimiter branche une limite de tentatives de connexion.
@@ -111,7 +132,7 @@ func NewService(repo Repository, events EventsClient, tokens TokenIssuer, now fu
 	if err != nil {
 		panic(fmt.Sprintf("bcrypt : %v", err))
 	}
-	return &Service{repo: repo, events: events, tokens: tokens, now: now, bcryptCost: bcryptCost, dummyHash: dummy}
+	return &Service{repo: repo, events: events, tokens: tokens, now: now, bcryptCost: bcryptCost, dummyHash: dummy, metrics: noMetrics{}}
 }
 
 // SignUp crée un compte puis ouvre directement une session.
@@ -250,6 +271,7 @@ func (s *Service) Register(ctx context.Context, memberID, eventID string, joinWa
 	}
 	err = s.repo.ReserveSeat(ctx, ev.ID, ev.Capacity)
 	if err == nil {
+		s.metrics.SeatReserved()
 		return reg, nil
 	}
 	if rbErr := s.repo.RemoveRegistration(ctx, memberID, ev.ID); rbErr != nil {
@@ -266,6 +288,7 @@ func (s *Service) joinWaitlist(ctx context.Context, memberID, eventID string) (R
 	if err := s.repo.JoinWaitlist(ctx, entry); err != nil {
 		return Registration{}, err
 	}
+	s.metrics.WaitlistJoined()
 	waiting, err := s.repo.ListWaitlist(ctx, memberID)
 	if err != nil {
 		return Registration{}, err
@@ -310,6 +333,7 @@ func (s *Service) Unregister(ctx context.Context, memberID, eventID string) erro
 		if err != nil {
 			return fmt.Errorf("promotion depuis la liste d'attente : %w", err)
 		}
+		s.metrics.SeatPromoted()
 		return nil
 	}
 }

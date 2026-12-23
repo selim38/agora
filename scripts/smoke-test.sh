@@ -63,6 +63,7 @@ grep -q "Retour à l" <<<"$detail" && pass "page événement" || fail "page év�
 echo "Métriques"
 metrics=$(curl -fsS "$MEMBERS/metrics")
 grep -q 'route="POST /auth/login"' <<<"$metrics" && pass "members mesure ses routes" || fail "métrique de route absente de members"
+grep -q '^agora_seats_assigned_total{via="waitlist"}' <<<"$metrics" && pass "members compte les places attribuées" || fail "métrique métier absente de members"
 # Prometheus lit les cibles toutes les 15 s : on lui laisse jusqu'à 30 s pour voir les deux services.
 for _ in $(seq 30); do
   up=$(curl -fsS "$PROMETHEUS/api/v1/targets" | grep -o '"health":"up"' | wc -l | tr -d ' ') || up=0

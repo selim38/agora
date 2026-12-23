@@ -41,9 +41,15 @@ func message(stopReason, text string) string {
 	return string(b)
 }
 
-func newTestClaude(url string) *Claude {
+// countingMetrics compte les appels, sans Prometheus.
+type countingMetrics struct{ asked, fellBack int }
+
+func (c *countingMetrics) ClaudeAsked()    { c.asked++ }
+func (c *countingMetrics) ClaudeFellBack() { c.fellBack++ }
+
+func newTestClaude(url string, metrics Metrics) *Claude {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewClaude("cle-de-test", "claude-opus-5-5", Local{}, log, option.WithBaseURL(url), option.WithMaxRetries(0))
+	return NewClaude("cle-de-test", "claude-opus-5-5", Local{}, metrics, log, option.WithBaseURL(url), option.WithMaxRetries(0))
 }
 
 var (
@@ -56,9 +62,13 @@ func TestClaudeRecommend(t *testing.T) {
 	answer := `{"recommendations":[{"eventId":"e2","reason":"Vous dirigez une PME qui lève des fonds."}]}`
 	srv := fakeAnthropic(t, http.StatusOK, message("end_turn", answer), &seen)
 
-	recs, source, err := newTestClaude(srv.URL).Recommend(t.Context(), testMember, nil, testUpcoming)
+	var metrics countingMetrics
+	recs, source, err := newTestClaude(srv.URL, &metrics).Recommend(t.Context(), testMember, nil, testUpcoming)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if want := (countingMetrics{asked: 1}); metrics != want {
+		t.Errorf("compteurs = %+v, attendu %+v", metrics, want)
 	}
 	if source != "claude" || len(recs) != 1 || recs[0].EventID != "e2" {
 		t.Errorf("résultat = %+v (source %s)", recs, source)
@@ -92,12 +102,16 @@ func TestClaudeFallsBackToLocal(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := fakeAnthropic(t, tt.status, tt.body, nil)
-			recs, source, err := newTestClaude(srv.URL).Recommend(t.Context(), testMember, nil, testUpcoming)
+			var metrics countingMetrics
+			recs, source, err := newTestClaude(srv.URL, &metrics).Recommend(t.Context(), testMember, nil, testUpcoming)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if source != "local" || len(recs) == 0 || recs[0].EventID != "e1" {
 				t.Errorf("repli attendu sur l'algorithme local : %+v (source %s)", recs, source)
+			}
+			if want := (countingMetrics{asked: 1, fellBack: 1}); metrics != want {
+				t.Errorf("compteurs = %+v, attendu %+v", metrics, want)
 			}
 		})
 	}

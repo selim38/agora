@@ -323,4 +323,11 @@ func (f *fakeRecommender) Recommend(_ context.Context, _ Member, _ []string, upc
 	return f.recs, f.source, f.err
 }
 
+// fakeMetrics compte les faits métier.
+type fakeMetrics struct{ reserved, promoted, waitlisted int }
+
+func (f *fakeMetrics) SeatReserved()   { f.reserved++ }
+func (f *fakeMetrics) SeatPromoted()   { f.promoted++ }
+func (f *fakeMetrics) WaitlistJoined() { f.waitlisted++ }
+
 var errDatabaseDown = errors.New("base de données en panne")

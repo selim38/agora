@@ -31,7 +31,7 @@ docker compose up --build
 
 Puis ouvrir **http://localhost:3000**. Compte de démonstration : `demo@agora.test` / `agora-demo-2026`. Compte d'administration (page **/admin**, lien depuis « Mon espace ») : `admin@agora.test` / `agora-admin-2026`.
 
-Les données de démonstration (15 événements, 160 participants fictifs, des salles plus ou moins pleines dont une complète avec liste d'attente) sont créées automatiquement au premier lancement. Les traces des requêtes sont visibles dans Jaeger sur **http://localhost:16686**, les métriques (débit, erreurs, latence par route) dans Prometheus sur **http://localhost:9090**. Pour activer les recommandations par l'API Claude, copier `.env.example` en `.env` et renseigner `ANTHROPIC_API_KEY` ; sans clé, un algorithme local prend le relais.
+Les données de démonstration (15 événements, 160 participants fictifs, des salles plus ou moins pleines dont une complète avec liste d'attente) sont créées automatiquement au premier lancement. Les traces des requêtes sont visibles dans Jaeger sur **http://localhost:16686**, les métriques (débit, erreurs, latence par route ; places attribuées, liste d'attente, replis des recommandations) dans Prometheus sur **http://localhost:9090**. Pour activer les recommandations par l'API Claude, copier `.env.example` en `.env` et renseigner `ANTHROPIC_API_KEY` ; sans clé, un algorithme local prend le relais.
 
 Vérifier que tout répond de bout en bout : `./scripts/smoke-test.sh`. Un port déjà pris ? `EVENTS_PORT=18081 docker compose up --build` (voir `.env.example`). Les autres commandes : `make help`.
 
@@ -146,7 +146,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | HTTP | `net/http/httptest` | Chaque route, chaque code de statut, aucune fuite du hash ni des erreurs internes |
 | Intégration | testcontainers + `mongo:8` | Requêtes, tri, index uniques, réservation de places sous 50 requêtes concurrentes, promotion depuis la liste d'attente sous 20 retraits simultanés, un jeton de rafraîchissement présenté 20 fois en même temps ne sert qu'une fois |
 | Traçage | `tracetest` d'OpenTelemetry | Nom des spans par route, reprise d'une trace entrante, spans MongoDB en succès et en erreur |
-| Métriques | registre Prometheus neuf par test | Étiquette = motif de route, URL inconnues regroupées, panique comptée en 500, sondes non mesurées |
+| Métriques | registre Prometheus neuf par test | Étiquette = motif de route, URL inconnues regroupées, panique comptée en 500, sondes non mesurées ; un compteur métier n'avance que si l'opération a réussi |
 | Client externe | faux serveurs `httptest` | Client `events` (délais, pannes) et SDK Claude (refus, 429, JSON invalide → repli) |
 | Frontend | Vitest | Plan de salle, dates et heures à la française, fichier .ics conforme, protection contre les redirections ouvertes, lecture groupée des événements en un appel |
 | Bout en bout | Docker Compose + [smoke-test](scripts/smoke-test.sh) | La plateforme complète démarre et le parcours membre fonctionne |
@@ -179,7 +179,7 @@ Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 - **Limite de tentatives** : les échecs sont dans MongoDB, donc communs à toutes les instances de `members` ([ADR 011](docs/adr/011-limite-partagee-mongodb.md)). Redis serait préférable à plusieurs milliers de connexions par seconde ; la vérification et l'enregistrement d'un échec ne sont pas atomiques (le dépassement est borné par les requêtes en vol).
 - **Administration** : la page `/admin` montre l'agenda complet et l'occupation des salles aux administrateurs, mais créer, modifier ou supprimer un événement passe encore par l'API (`X-Admin-Key`) (tickets 035 et 036). Un administrateur se crée par la commande `seed`, pas depuis l'interface.
 - **Notifications** : un membre promu depuis la liste d'attente le voit dans « Mon espace » (l'inscription garde `promotedAt`), mais n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md), tickets 033 et 034).
-- **Alertes** : les métriques HTTP sont dans Prometheus, mais aucune règle d'alerte ne les surveille encore, et rien ne mesure le métier (places réservées, promotions, repli des recommandations) ([ADR 010](docs/adr/010-metriques-prometheus.md)).
+- **Alertes** : les métriques HTTP et métier sont dans Prometheus, mais aucune règle d'alerte ne les surveille encore ([ADR 010](docs/adr/010-metriques-prometheus.md), ticket 037).
 
 ## Structure
 

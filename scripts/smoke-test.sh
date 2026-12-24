@@ -60,6 +60,14 @@ grep -q "Agenda" <<<"$agenda" && pass "page Agenda" || fail "page Agenda"
 detail=$(curl -fsS "$WEB/evenements/$event_id")
 grep -q "Retour à l" <<<"$detail" && pass "page événement" || fail "page événement"
 
+# Seul le cookie de rafraîchissement est présenté, comme par un navigateur dont le jeton d'accès a expiré.
+session=$(curl -fsS -X POST "$MEMBERS/auth/login" -H 'Content-Type: application/json' \
+  -d '{"email":"demo@agora.test","password":"agora-demo-2026"}')
+refresh=$(sed -E 's/.*"refreshToken":"([^"]+)".*/\1/' <<<"$session")
+espace=$(curl -fsS -i "$WEB/mon-espace" -H "Cookie: agora_refresh=$refresh")
+{ grep -qi '^set-cookie: agora_session=' <<<"$espace" && grep -q "Mes places" <<<"$espace"; } \
+  && pass "session expirée rafraîchie par web" || fail "web ne rafraîchit pas la session"
+
 echo "Métriques"
 metrics=$(curl -fsS "$MEMBERS/metrics")
 grep -q 'route="POST /auth/login"' <<<"$metrics" && pass "members mesure ses routes" || fail "métrique de route absente de members"

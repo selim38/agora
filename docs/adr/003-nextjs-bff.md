@@ -7,7 +7,7 @@ Le frontend doit afficher des données de deux services et gérer une session. N
 
 ## Décision
 - Le navigateur ne parle **qu'à Next.js**. Les Server Components appellent `events` et `members` côté serveur ; les formulaires passent par des **Server Actions**. Les URL des services sont des variables serveur (sans `NEXT_PUBLIC_`).
-- Le JWT émis par `members` est rangé dans un **cookie httpOnly**, `SameSite=Lax`, `Secure` en production. Le JavaScript du navigateur ne peut pas le lire.
+- Les jetons émis par `members` (accès et rafraîchissement) sont rangés dans des **cookies httpOnly**, `SameSite=Lax`, `Secure` en production. Le JavaScript du navigateur ne peut pas les lire. `proxy.ts` renouvelle la session expirée avant le rendu ([ADR 005](005-jwt.md)).
 - **Cache Components** est activé : le haut des pages est prérendu (statique) et les données lues à la requête (agenda, session, recommandations) arrivent en streaming derrière des `<Suspense>`. Une section lente (LLM) ne retarde pas le reste de la page.
 - Après une connexion, la redirection n'accepte que des chemins internes (pas de redirection ouverte).
 

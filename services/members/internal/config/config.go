@@ -43,7 +43,7 @@ func Load() (Config, error) {
 	if len(cfg.JWTSecret) < MinSecretBytes {
 		return Config{}, errors.New("JWT_SECRET doit contenir au moins 32 caractères (exemple : openssl rand -hex 32)")
 	}
-	if cfg.TokenTTL, err = duration("TOKEN_TTL", "24h"); err != nil {
+	if cfg.TokenTTL, err = duration("TOKEN_TTL", "15m"); err != nil {
 		return Config{}, err
 	}
 	if cfg.RefreshTokenTTL, err = duration("REFRESH_TOKEN_TTL", "720h"); err != nil { // 30 jours

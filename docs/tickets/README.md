@@ -67,7 +67,7 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 029 | [Limite de tentatives partagée entre instances (MongoDB)](029-limite-partagee.md) | J6 | Terminé |
 | 030 | [Rôle administrateur et page /admin en lecture](030-role-admin.md) | J6 | Terminé |
 | 031 | [Métriques métier : places, liste d'attente, repli des recommandations](031-metriques-metier.md) | J6 | Terminé |
-| 032 | Jetons d'accès de 15 min et rafraîchissement de la session par `web` | J6 | À faire |
+| 032 | [Jetons d'accès de 15 min, session rafraîchie par `web`](032-session-courte.md) | J6 | Terminé |
 | 033 | Publier l'événement « place attribuée » dans une file (boîte d'envoi MongoDB, NATS) | J6 | À faire |
 | 034 | Service de notifications : prévenir par e-mail le membre promu | J6 | À faire |
 | 035 | Administration : créer un événement depuis `/admin` (Server Action, clé gardée par `web`) | J6 | À faire |

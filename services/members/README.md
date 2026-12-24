@@ -17,7 +17,8 @@ go run ./cmd/seed                        # compte demo@agora.test / agora-demo-2
 | `MONGO_URI` | `mongodb://localhost:27017` | Connexion MongoDB |
 | `MONGO_DB` | `agora_members` | Base |
 | `JWT_SECRET` | obligatoire | Secret de signature, 32 caractères minimum |
-| `TOKEN_TTL` | `24h` | Durée de validité des jetons |
+| `TOKEN_TTL` | `15m` | Durée de validité d'un jeton d'accès |
+| `REFRESH_TOKEN_TTL` | `720h` | Durée de validité d'un jeton de rafraîchissement |
 | `EVENTS_API_URL` | `http://localhost:8081` | Service events |
 | `ANTHROPIC_API_KEY` | vide | Active les recommandations par l'API Claude |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Modèle utilisé pour les recommandations |

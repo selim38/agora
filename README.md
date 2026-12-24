@@ -58,7 +58,7 @@ flowchart LR
 |---|---|---|
 | [`services/events`](services/events) | Agenda : CRUD des événements, filtres « à venir » et par thème. Écriture protégée par clé d'administration. | Go 1.27, `net/http`, driver MongoDB v2 |
 | [`services/members`](services/members) | Comptes, connexion (JWT, limite de tentatives), inscriptions, places et liste d'attente, recommandations. Appelle `events` en HTTP. | Go 1.27, bcrypt, golang-jwt, SDK Claude |
-| [`web`](web) | Interface et BFF : appelle les services côté serveur, garde le jeton dans un cookie httpOnly. | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
+| [`web`](web) | Interface et BFF : appelle les services côté serveur, garde la session dans des cookies httpOnly et la rafraîchit. | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
 | Jaeger | Reçoit et affiche les traces OpenTelemetry des trois composants. | Jaeger 2 |
 | Prometheus | Lit toutes les 15 s les métriques des deux services Go ([configuration](deploy/prometheus.yml)). | Prometheus 3 |
 
@@ -148,7 +148,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | Traçage | `tracetest` d'OpenTelemetry | Nom des spans par route, reprise d'une trace entrante, spans MongoDB en succès et en erreur |
 | Métriques | registre Prometheus neuf par test | Étiquette = motif de route, URL inconnues regroupées, panique comptée en 500, sondes non mesurées ; un compteur métier n'avance que si l'opération a réussi |
 | Client externe | faux serveurs `httptest` | Client `events` (délais, pannes) et SDK Claude (refus, 429, JSON invalide → repli) |
-| Frontend | Vitest | Plan de salle, dates et heures à la française, fichier .ics conforme, protection contre les redirections ouvertes, lecture groupée des événements en un appel |
+| Frontend | Vitest | Plan de salle, dates et heures à la française, fichier .ics conforme, protection contre les redirections ouvertes, lecture groupée des événements en un appel, session expirée rafraîchie une seule fois pour des requêtes simultanées |
 | Bout en bout | Docker Compose + [smoke-test](scripts/smoke-test.sh) | La plateforme complète démarre et le parcours membre fonctionne |
 
 ## Décisions techniques
@@ -175,7 +175,7 @@ Le projet a avancé par jalons et par tickets ([docs/tickets](docs/tickets)), un
 
 Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 
-- **Révocation des jetons** : un JWT reste valide jusqu'à son expiration (24 h). `members` émet déjà un jeton de rafraîchissement révocable, mais `web` ne s'en sert pas encore : il faut qu'il rafraîchisse la session pour qu'on puisse passer à des jetons d'accès de 15 min ([ADR 005](docs/adr/005-jwt.md), ticket 032).
+- **Révocation des jetons** : la déconnexion révoque le jeton de rafraîchissement, mais un jeton d'accès déjà émis reste valide jusqu'à 15 min. Un jeton de rafraîchissement volé et réutilisé n'est pas détecté, et le partage d'un échange entre requêtes simultanées suppose une seule instance de `web` ([ADR 005](docs/adr/005-jwt.md)).
 - **Limite de tentatives** : les échecs sont dans MongoDB, donc communs à toutes les instances de `members` ([ADR 011](docs/adr/011-limite-partagee-mongodb.md)). Redis serait préférable à plusieurs milliers de connexions par seconde ; la vérification et l'enregistrement d'un échec ne sont pas atomiques (le dépassement est borné par les requêtes en vol).
 - **Administration** : la page `/admin` montre l'agenda complet et l'occupation des salles aux administrateurs, mais créer, modifier ou supprimer un événement passe encore par l'API (`X-Admin-Key`) (tickets 035 et 036). Un administrateur se crée par la commande `seed`, pas depuis l'interface.
 - **Notifications** : un membre promu depuis la liste d'attente le voit dans « Mon espace » (l'inscription garde `promotedAt`), mais n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md), tickets 033 et 034).

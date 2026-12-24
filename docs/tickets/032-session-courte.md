@@ -1,7 +1,7 @@
 # 032 · Jetons d'accès de 15 min, session rafraîchie par `web`
 
 - **Jalon** : J6
-- **Statut** : En cours
+- **Statut** : Terminé
 
 ## Besoin
 `members` sait échanger et révoquer un jeton de rafraîchissement ([027](027-jeton-rafraichissement.md)),

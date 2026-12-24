@@ -2,8 +2,8 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { login, registerToEvent, signUp, unregisterFromEvent } from "@/lib/members";
-import { clearSession, getToken, safeNextPath, setSession } from "@/lib/session";
+import { login, registerToEvent, revokeSession, signUp, unregisterFromEvent } from "@/lib/members";
+import { clearSession, getRefreshToken, getToken, safeNextPath, setSession } from "@/lib/session";
 
 // Server Actions : exécutées sur le serveur Next.js, appelées par les formulaires.
 // Les erreurs attendues sont renvoyées comme valeurs (affichées par useActionState), pas levées.
@@ -22,7 +22,7 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   if (!res.ok) {
     return { error: res.error, values: { email } };
   }
-  await setSession(res.data.token, res.data.expiresAt);
+  await setSession(res.data);
   redirect(safeNextPath(formData.get("next")));
 }
 
@@ -41,11 +41,17 @@ export async function signUpAction(_prev: FormState, formData: FormData): Promis
   if (!res.ok) {
     return { error: res.error === "données invalides" ? "Vérifiez les champs signalés." : res.error, fields: res.fields, values };
   }
-  await setSession(res.data.token, res.data.expiresAt);
+  await setSession(res.data);
   redirect("/mon-espace");
 }
 
 export async function logoutAction(): Promise<void> {
+  const refreshToken = await getRefreshToken();
+  if (refreshToken) {
+    // Un échec n'empêche pas de se déconnecter de ce navigateur, mais le jeton reste valide : on le signale.
+    const res = await revokeSession(refreshToken);
+    if (!res.ok) console.error(`déconnexion : jeton de rafraîchissement non révoqué (${res.status})`);
+  }
   await clearSession();
   redirect("/");
 }

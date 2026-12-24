@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { getToken } from "./session";
+import { getToken, type SessionTokens } from "./session";
 
 // Accès au service Go « members », uniquement côté serveur.
 
@@ -15,7 +15,7 @@ export type Member = {
   isAdmin: boolean; // ouvre /admin ; aucune route ne permet de se l'attribuer
 };
 
-export type Session = { token: string; expiresAt: string; member: Member };
+export type Session = SessionTokens & { member: Member };
 export type Registration = {
   memberId: string;
   eventId: string;
@@ -89,6 +89,14 @@ export const signUp = (input: SignUpInput) => call<Session>("POST", "/members", 
 
 export const login = (email: string, password: string) =>
   call<Session>("POST", "/auth/login", { body: { email, password } });
+
+/** Échange un jeton de rafraîchissement contre une nouvelle session. Il ne sert qu'une fois : voir proxy.ts. */
+export const refreshSession = (refreshToken: string) =>
+  call<Session>("POST", "/auth/refresh", { body: { refreshToken } });
+
+/** Révoque un jeton de rafraîchissement. */
+export const revokeSession = (refreshToken: string) =>
+  call<void>("POST", "/auth/logout", { body: { refreshToken } });
 
 /** Le membre connecté, ou null (pas de cookie, jeton expiré, service indisponible). */
 export async function getCurrentMember(): Promise<{ member: Member; token: string } | null> {

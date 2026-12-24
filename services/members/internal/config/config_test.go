@@ -21,7 +21,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Port != "8082" || cfg.MongoDB != "agora_members" || cfg.TokenTTL != 24*time.Hour || cfg.RefreshTokenTTL != 30*24*time.Hour ||
+	if cfg.Port != "8082" || cfg.MongoDB != "agora_members" || cfg.TokenTTL != 15*time.Minute || cfg.RefreshTokenTTL != 30*24*time.Hour ||
 		cfg.EventsAPIURL != "http://localhost:8081" || cfg.AnthropicKey != "" {
 		t.Errorf("valeurs par défaut inattendues : %+v", cfg)
 	}

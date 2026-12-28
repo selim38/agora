@@ -21,6 +21,7 @@ type Config struct {
 	TokenTTL        time.Duration // jeton d'accès (JWT)
 	RefreshTokenTTL time.Duration // jeton de rafraîchissement
 	EventsAPIURL    string
+	NatsURL         string // facultatif : sans NATS, les places attribuées restent dans la boîte d'envoi
 	AnthropicKey    string // facultatif : sans clé, les recommandations utilisent l'algorithme local
 	AnthropicModel  string
 }
@@ -33,6 +34,7 @@ func Load() (Config, error) {
 		MongoDB:        getenv("MONGO_DB", "agora_members"),
 		JWTSecret:      os.Getenv("JWT_SECRET"),
 		EventsAPIURL:   getenv("EVENTS_API_URL", "http://localhost:8081"),
+		NatsURL:        os.Getenv("NATS_URL"),
 		AnthropicKey:   os.Getenv("ANTHROPIC_API_KEY"),
 		AnthropicModel: getenv("ANTHROPIC_MODEL", "claude-opus-5-5"),
 	}

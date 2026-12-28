@@ -10,7 +10,7 @@ const validSecret = "0123456789abcdef0123456789abcdef"
 
 func setEnv(t *testing.T, env map[string]string) {
 	t.Helper()
-	for _, k := range []string{"PORT", "MONGO_URI", "MONGO_DB", "JWT_SECRET", "TOKEN_TTL", "REFRESH_TOKEN_TTL", "EVENTS_API_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"} {
+	for _, k := range []string{"PORT", "MONGO_URI", "MONGO_DB", "JWT_SECRET", "TOKEN_TTL", "REFRESH_TOKEN_TTL", "EVENTS_API_URL", "NATS_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"} {
 		t.Setenv(k, env[k])
 	}
 }

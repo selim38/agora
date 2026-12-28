@@ -34,6 +34,7 @@ flowchart LR
 | Point d'entrée HTTPS | **Application Load Balancer** + **ACM** | Seul `web` est exposé ; `events` et `members` restent dans des sous-réseaux privés (ADR 003). |
 | Communication interne | **ECS Service Connect** | Noms DNS internes (`events`, `members`), comme dans Docker Compose. |
 | Base de données | **MongoDB Atlas** (sur AWS) ou **DocumentDB** | Atlas : compatible à 100 %, offre gratuite ; DocumentDB : natif AWS mais compatibilité MongoDB partielle. |
+| File de messages | **NATS** en tâche ECS, avec un volume EFS | Même JetStream qu'en local. SQS éviterait de l'exploiter, au prix d'une autre implémentation du paquet `broker` ([ADR 012](adr/012-boite-envoi-nats.md)). |
 | Secrets | **Secrets Manager** | `JWT_SECRET`, `ADMIN_API_KEY`, `ANTHROPIC_API_KEY` injectés dans les tâches, jamais dans les images. |
 | Journaux | **CloudWatch Logs** | Les services écrivent déjà du JSON structuré. |
 | Déploiement continu | **GitHub Actions + OIDC** | Pas de clé AWS stockée dans GitHub : rôle IAM assumé par fédération. |

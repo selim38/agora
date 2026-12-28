@@ -1,7 +1,7 @@
 # 033 · Publier « place attribuée » dans une file
 
 - **Jalon** : J6
-- **Statut** : En cours
+- **Statut** : Terminé
 
 ## Besoin
 Un membre promu depuis la liste d'attente ne l'apprend qu'en ouvrant « Mon espace ». Le service de

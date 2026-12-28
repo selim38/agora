@@ -4,7 +4,7 @@
 
 **Plateforme d'événements business pour un réseau de membres** : agenda des conférences, ateliers et afterworks, réservation de places, liste d'attente avec promotion automatique, recommandations personnalisées par IA.
 
-Projet personnel de démonstration, construit comme un produit réel : deux microservices **Go**, un frontend **Next.js 16** (App Router, TypeScript), **MongoDB**, **Docker Compose**, **CI GitHub Actions**, traçage distribué **OpenTelemetry**, métriques **Prometheus** et l'**API Claude** pour les recommandations. Toutes les données sont fictives.
+Projet personnel de démonstration, construit comme un produit réel : deux microservices **Go**, un frontend **Next.js 16** (App Router, TypeScript), **MongoDB**, **Docker Compose**, **CI GitHub Actions**, traçage distribué **OpenTelemetry**, métriques **Prometheus**, file de messages **NATS** et l'**API Claude** pour les recommandations. Toutes les données sont fictives.
 
 ![Accueil d'Agora : le plan de salle du prochain événement se remplit](docs/captures/accueil.png)
 
@@ -48,6 +48,7 @@ flowchart LR
   W -->|REST JSON + JWT| M["members<br/>Go"]
   M -->|REST JSON<br/>délai 3 s| E
   M -.->|facultatif| C["API Claude"]
+  M -->|places attribuées| N[["NATS JetStream"]]
   E --> DE[("MongoDB<br/>agora_events")]
   M --> DM[("MongoDB<br/>agora_members")]
   W & E & M -.->|traces OTLP| J["Jaeger"]
@@ -59,6 +60,7 @@ flowchart LR
 | [`services/events`](services/events) | Agenda : CRUD des événements, filtres « à venir » et par thème. Écriture protégée par clé d'administration. | Go 1.27, `net/http`, driver MongoDB v2 |
 | [`services/members`](services/members) | Comptes, connexion (JWT, limite de tentatives), inscriptions, places et liste d'attente, recommandations. Appelle `events` en HTTP. | Go 1.27, bcrypt, golang-jwt, SDK Claude |
 | [`web`](web) | Interface et BFF : appelle les services côté serveur, garde la session dans des cookies httpOnly et la rafraîchit. | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
+| NATS | Garde les places attribuées depuis la liste d'attente, publiées par `members` pour un futur service de notifications. | NATS 2 (JetStream) |
 | Jaeger | Reçoit et affiche les traces OpenTelemetry des trois composants. | Jaeger 2 |
 | Prometheus | Lit toutes les 15 s les métriques des deux services Go ([configuration](deploy/prometheus.yml)). | Prometheus 3 |
 
@@ -147,6 +149,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | Intégration | testcontainers + `mongo:8` | Requêtes, tri, index uniques, réservation de places sous 50 requêtes concurrentes, promotion depuis la liste d'attente sous 20 retraits simultanés, un jeton de rafraîchissement présenté 20 fois en même temps ne sert qu'une fois |
 | Traçage | `tracetest` d'OpenTelemetry | Nom des spans par route, reprise d'une trace entrante, spans MongoDB en succès et en erreur |
 | Métriques | registre Prometheus neuf par test | Étiquette = motif de route, URL inconnues regroupées, panique comptée en 500, sondes non mesurées ; un compteur métier n'avance que si l'opération a réussi |
+| File de messages | vrai serveur NATS dans le processus de test | Une annonce publiée deux fois n'est gardée qu'une fois ; publication reprise au retour de NATS |
 | Client externe | faux serveurs `httptest` | Client `events` (délais, pannes) et SDK Claude (refus, 429, JSON invalide → repli) |
 | Frontend | Vitest | Plan de salle, dates et heures à la française, fichier .ics conforme, protection contre les redirections ouvertes, lecture groupée des événements en un appel, session expirée rafraîchie une seule fois pour des requêtes simultanées |
 | Bout en bout | Docker Compose + [smoke-test](scripts/smoke-test.sh) | La plateforme complète démarre et le parcours membre fonctionne |
@@ -166,6 +169,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | [009](docs/adr/009-liste-attente.md) | Liste d'attente et promotion automatique |
 | [010](docs/adr/010-metriques-prometheus.md) | Métriques avec Prometheus |
 | [011](docs/adr/011-limite-partagee-mongodb.md) | Limite de tentatives de connexion partagée dans MongoDB |
+| [012](docs/adr/012-boite-envoi-nats.md) | Boîte d'envoi MongoDB et NATS JetStream pour annoncer une place attribuée |
 
 ## Méthode de travail
 
@@ -178,7 +182,7 @@ Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 - **Révocation des jetons** : la déconnexion révoque le jeton de rafraîchissement, mais un jeton d'accès déjà émis reste valide jusqu'à 15 min. Un jeton de rafraîchissement volé et réutilisé n'est pas détecté, et le partage d'un échange entre requêtes simultanées suppose une seule instance de `web` ([ADR 005](docs/adr/005-jwt.md)).
 - **Limite de tentatives** : les échecs sont dans MongoDB, donc communs à toutes les instances de `members` ([ADR 011](docs/adr/011-limite-partagee-mongodb.md)). Redis serait préférable à plusieurs milliers de connexions par seconde ; la vérification et l'enregistrement d'un échec ne sont pas atomiques (le dépassement est borné par les requêtes en vol).
 - **Administration** : la page `/admin` montre l'agenda complet et l'occupation des salles aux administrateurs, mais créer, modifier ou supprimer un événement passe encore par l'API (`X-Admin-Key`) (tickets 035 et 036). Un administrateur se crée par la commande `seed`, pas depuis l'interface.
-- **Notifications** : un membre promu depuis la liste d'attente le voit dans « Mon espace » (l'inscription garde `promotedAt`), mais n'est pas prévenu. Un événement « place attribuée » publié dans une file (SQS, NATS) découplerait un service de notifications ([ADR 009](docs/adr/009-liste-attente.md), tickets 033 et 034).
+- **Notifications** : un membre promu depuis la liste d'attente le voit dans « Mon espace » (l'inscription garde `promotedAt`), mais n'est pas prévenu. L'annonce est publiée dans NATS ([ADR 012](docs/adr/012-boite-envoi-nats.md)) ; il manque le service qui la lit et envoie l'e-mail (ticket 034).
 - **Alertes** : les métriques HTTP et métier sont dans Prometheus, mais aucune règle d'alerte ne les surveille encore ([ADR 010](docs/adr/010-metriques-prometheus.md), ticket 037).
 
 ## Structure
@@ -187,7 +191,7 @@ Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 agora/
 ├── services/
 │   ├── events/          cmd/ (serveur, seed) · internal/ (config, event, httpx, metrics, telemetry)
-│   └── members/         cmd/ (serveur, seed) · internal/ (auth, config, eventsclient, httpx, member, metrics, recommend, telemetry)
+│   └── members/         cmd/ (serveur, seed) · internal/ (auth, broker, config, eventsclient, httpx, member, metrics, recommend, telemetry)
 ├── web/                 src/app (pages, Server Actions) · src/components · src/lib (accès API, session, formats)
 ├── docs/                adr/ · tickets/ · deploiement-aws.md
 ├── deploy/              prometheus.yml

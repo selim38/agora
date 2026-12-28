@@ -80,7 +80,8 @@ func nameAfterRoute(next http.Handler) http.Handler {
 }
 
 // MongoMonitor crée un span par commande MongoDB (find, insert, update…), rattaché au span
-// de la requête HTTP qui l'a déclenchée.
+// de la requête HTTP qui l'a déclenchée. Une commande sans trace en cours n'en crée pas : le relais de
+// la boîte d'envoi lit la base toutes les deux secondes et remplirait Jaeger de traces vides de sens.
 func MongoMonitor() *event.CommandMonitor {
 	m := &mongoTracer{tracer: otel.Tracer("agora/mongodb")}
 	return &event.CommandMonitor{Started: m.started, Succeeded: m.succeeded, Failed: m.failed}
@@ -92,6 +93,9 @@ type mongoTracer struct {
 }
 
 func (m *mongoTracer) started(ctx context.Context, e *event.CommandStartedEvent) {
+	if !trace.SpanContextFromContext(ctx).IsValid() {
+		return
+	}
 	collection, _ := e.Command.Lookup(e.CommandName).StringValueOK()
 	name := e.CommandName
 	if collection != "" {

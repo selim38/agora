@@ -22,6 +22,8 @@ type fakeRepository struct {
 	refreshTokens map[string]RefreshToken // clé : empreinte
 	nextID        int
 	err           error // panne simulée
+	published     []Promotion
+	markErr       error // panne simulée au moment de marquer une promotion publiée
 }
 
 func newFakeRepository() *fakeRepository {
@@ -118,6 +120,32 @@ func (f *fakeRepository) AddRegistration(_ context.Context, r Registration) erro
 		}
 	}
 	f.registrations = append(f.registrations, r)
+	return nil
+}
+
+func (f *fakeRepository) PendingPromotions(_ context.Context, limit int) ([]Promotion, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	var out []Promotion
+	for _, r := range f.registrations {
+		p := Promotion{MemberID: r.MemberID, EventID: r.EventID, At: r.PromotedAt}
+		if !r.PromotedAt.IsZero() && !slices.Contains(f.published, p) && len(out) < limit {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRepository) MarkPromotionPublished(_ context.Context, p Promotion) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.markErr != nil {
+		return f.markErr
+	}
+	f.published = append(f.published, p)
 	return nil
 }
 

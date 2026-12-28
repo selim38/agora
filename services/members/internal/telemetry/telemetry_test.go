@@ -89,20 +89,25 @@ func TestMiddlewareContinuesIncomingTrace(t *testing.T) {
 func TestMongoMonitor(t *testing.T) {
 	rec := recorder(t)
 	mon := MongoMonitor()
-	ctx := context.Background()
+	ctx, parent := otel.Tracer("test").Start(t.Context(), "requête")
 	cmd, err := bson.Marshal(bson.D{{Key: "find", Value: "registrations"}, {Key: "filter", Value: bson.D{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	defer parent.End()
+
 	mon.Started(ctx, &event.CommandStartedEvent{Command: cmd, DatabaseName: "agora_members", CommandName: "find", RequestID: 1})
 	mon.Succeeded(ctx, &event.CommandSucceededEvent{CommandFinishedEvent: event.CommandFinishedEvent{CommandName: "find", RequestID: 1}})
 	mon.Started(ctx, &event.CommandStartedEvent{Command: cmd, DatabaseName: "agora_members", CommandName: "find", RequestID: 2})
 	mon.Failed(ctx, &event.CommandFailedEvent{CommandFinishedEvent: event.CommandFinishedEvent{CommandName: "find", RequestID: 2}, Failure: errors.New("délai dépassé")})
+	// Hors de toute requête, comme le relais de la boîte d'envoi.
+	mon.Started(t.Context(), &event.CommandStartedEvent{Command: cmd, DatabaseName: "agora_members", CommandName: "find", RequestID: 3})
+	mon.Succeeded(t.Context(), &event.CommandSucceededEvent{CommandFinishedEvent: event.CommandFinishedEvent{CommandName: "find", RequestID: 3}})
 
 	spans := rec.Ended()
 	if len(spans) != 2 {
-		t.Fatalf("%d spans, 2 attendus", len(spans))
+		t.Fatalf("%d spans, 2 attendus (aucun pour une commande hors requête)", len(spans))
 	}
 	if spans[0].Name() != "find registrations" || attr(spans[0], "db.collection.name") != "registrations" || attr(spans[0], "db.namespace") != "agora_members" {
 		t.Errorf("span = %q %v", spans[0].Name(), spans[0].Attributes())

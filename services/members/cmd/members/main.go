@@ -20,6 +20,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/selim38/agora/services/members/internal/auth"
+	"github.com/selim38/agora/services/members/internal/broker"
 	"github.com/selim38/agora/services/members/internal/config"
 	"github.com/selim38/agora/services/members/internal/eventsclient"
 	"github.com/selim38/agora/services/members/internal/httpx"
@@ -100,6 +101,12 @@ func run(logger *slog.Logger) error {
 		WithLoginLimiter(limiter).
 		WithMetrics(business)
 
+	stopRelay, err := startPromotionRelay(ctx, cfg, repo, logger)
+	if err != nil {
+		return err
+	}
+	defer stopRelay()
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -148,6 +155,30 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("service arrêté")
 	return nil
+}
+
+// startPromotionRelay publie en arrière-plan les places attribuées depuis la liste d'attente. La fonction
+// renvoyée attend la fin du passage en cours, avant que la connexion MongoDB ne se ferme.
+func startPromotionRelay(ctx context.Context, cfg config.Config, repo *member.MongoRepository, logger *slog.Logger) (stop func(), err error) {
+	if cfg.NatsURL == "" {
+		logger.Info("NATS_URL absente : les places attribuées ne sont pas annoncées")
+		return func() {}, nil
+	}
+	publisher, err := broker.Connect(cfg.NatsURL)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		member.NewPromotionRelay(repo, publisher).Run(ctx, 2*time.Second)
+	}()
+	return func() {
+		cancel()
+		<-done
+		publisher.Close()
+	}, nil
 }
 
 func newRecommender(cfg config.Config, business *metrics.Business, logger *slog.Logger) member.Recommender {

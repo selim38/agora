@@ -7,6 +7,8 @@ EVENTS=${EVENTS_URL:-http://localhost:8081}
 MEMBERS=${MEMBERS_URL:-http://localhost:8082}
 WEB=${WEB_URL:-http://localhost:3000}
 PROMETHEUS=${PROMETHEUS_URL:-http://localhost:9090}
+NATS=${NATS_MONITOR_URL:-http://localhost:8222}
+ADMIN_KEY=${ADMIN_API_KEY:-cle-admin-locale-a-changer}
 
 pass() { printf '  ok  %s\n' "$1"; }
 fail() { printf '  ÉCHEC  %s\n' "$1" >&2; exit 1; }
@@ -53,6 +55,33 @@ grep -q '"isAdmin":true' <<<"$admin" && pass "connexion du compte d'administrati
 
 status=$(curl -s -o /dev/null -w '%{http_code}' "$MEMBERS/me")
 [ "$status" = 401 ] && pass "route protégée sans jeton : 401" || fail "route protégée : statut $status"
+
+echo "Place attribuée depuis la liste d'attente"
+messages() { curl -fsS "$NATS/jsz" | sed -nE 's/^  "messages": ([0-9]+).*/\1/p'; }
+signup() { # crée un membre et affiche son jeton d'accès
+  curl -fsS -X POST "$MEMBERS/members" -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$1-$RANDOM$RANDOM@agora.test\",\"password\":\"agora-fumee-2026\",\"firstName\":\"Test\",\"lastName\":\"Fumée\"}" \
+    | sed -E 's/.*"token":"([^"]+)".*/\1/'
+}
+book() {
+  curl -fsS -o /dev/null -X POST "$MEMBERS/me/registrations" -H "Authorization: Bearer $1" \
+    -H 'Content-Type: application/json' -d "{\"eventId\":\"$small_id\",\"waitlist\":true}"
+}
+before=$(messages)
+small_id=$(curl -fsS -X POST "$EVENTS/events" -H "X-Admin-Key: $ADMIN_KEY" -H 'Content-Type: application/json' \
+  -d '{"title":"Test de fumée","description":"Une seule place","startsAt":"2099-01-01T18:00:00Z","endsAt":"2099-01-01T19:00:00Z","venue":"Salle test","city":"Luxembourg","capacity":1,"tags":["tech"]}' \
+  | sed -E 's/^\{"id":"([0-9a-f]+)".*/\1/')
+first=$(signup premier) && second=$(signup second)
+book "$first" && book "$second"
+curl -fsS -o /dev/null -X DELETE "$MEMBERS/me/registrations/$small_id" -H "Authorization: Bearer $first"
+curl -fsS -o /dev/null -X DELETE "$EVENTS/events/$small_id" -H "X-Admin-Key: $ADMIN_KEY"
+# Le relais lit la boîte d'envoi toutes les 2 s.
+for _ in $(seq 15); do
+  after=$(messages)
+  [ "$after" -gt "$before" ] && break
+  sleep 1
+done
+[ "$after" -gt "$before" ] && pass "annonce publiée dans NATS" || fail "aucune annonce dans NATS"
 
 echo "Frontend"
 agenda=$(curl -fsS "$WEB/evenements")

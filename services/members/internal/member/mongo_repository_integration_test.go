@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -280,6 +281,50 @@ func TestMongoWaitlist(t *testing.T) {
 	if _, err := repo.PopWaitlist(ctx, "e1"); !errors.Is(err, ErrWaitlistEmpty) {
 		t.Errorf("liste vide : %v", err)
 	}
+}
+
+func TestMongoOutbox(t *testing.T) {
+	ctx := t.Context()
+	repo := newMongoRepo(t)
+	t0 := time.Date(2026, 9, 1, 8, 0, 0, 0, time.UTC)
+	older := Promotion{MemberID: "m2", EventID: "e1", At: t0}
+	newer := Promotion{MemberID: "m1", EventID: "e1", At: t0.Add(time.Hour)}
+
+	if err := repo.AddRegistration(ctx, Registration{MemberID: "m3", EventID: "e1", RegisteredAt: t0}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []Promotion{newer, older} {
+		if err := repo.AddRegistration(ctx, Registration{MemberID: p.MemberID, EventID: p.EventID, RegisteredAt: p.At, PromotedAt: p.At}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(step string, limit int, want ...Promotion) {
+		t.Helper()
+		if got, err := repo.PendingPromotions(ctx, limit); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s : %+v, %v ; attendu %+v", step, got, err, want)
+		}
+	}
+	mark := func(p Promotion) {
+		t.Helper()
+		if err := repo.MarkPromotionPublished(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	expect("les promotions seulement, dans l'ordre", 10, older, newer)
+	expect("limite respectée", 1, older)
+	mark(older)
+	expect("une promotion publiée sort de la boîte", 10, newer)
+	if regs, err := repo.ListRegistrations(ctx, "m2"); err != nil || len(regs) != 1 || !regs[0].PromotedAt.Equal(older.At) {
+		t.Errorf("la promotion publiée garde sa date : %+v, %v", regs, err)
+	}
+
+	mark(Promotion{MemberID: newer.MemberID, EventID: newer.EventID, At: t0})
+	expect("marquer une promotion précédente ne touche pas la suivante", 10, newer)
+	if err := repo.RemoveRegistration(ctx, newer.MemberID, newer.EventID); err != nil {
+		t.Fatal(err)
+	}
+	expect("la place rendue n'est plus à annoncer", 10)
 }
 
 // TestMongoPopWaitlistConcurrent : 20 désinscriptions simultanées ne promeuvent jamais deux fois la même personne.

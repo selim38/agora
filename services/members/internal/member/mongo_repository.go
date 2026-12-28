@@ -63,6 +63,9 @@ type registrationDocument struct {
 	// Pointeur : le champ n'existe que pour une place attribuée depuis la liste d'attente.
 	// Les inscriptions enregistrées avant lui se relisent donc sans migration.
 	PromotedAt *time.Time `bson:"promotedAt,omitempty"`
+	// Boîte d'envoi : vrai tant que la promotion n'est pas publiée, absent ensuite. Le champ est dans
+	// l'inscription, et non dans une collection à part, pour être écrit avec elle sans transaction.
+	Unpublished bool `bson:"unpublished,omitempty"`
 }
 
 type waitlistDocument struct {
@@ -96,6 +99,8 @@ func (r *MongoRepository) EnsureIndexes(ctx context.Context) error {
 	if _, err := r.registrations.Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{Keys: bson.D{{Key: "memberId", Value: 1}, {Key: "eventId", Value: 1}}, Options: options.Index().SetUnique(true)},
 		{Keys: bson.D{{Key: "memberId", Value: 1}, {Key: "registeredAt", Value: -1}}},
+		// Index partiel : il ne contient que la boîte d'envoi, presque toujours vide et lue en continu.
+		{Keys: bson.D{{Key: "promotedAt", Value: 1}}, Options: options.Index().SetPartialFilterExpression(bson.D{{Key: "unpublished", Value: true}})},
 	}); err != nil {
 		return fmt.Errorf("index registrations : %w", err)
 	}
@@ -204,6 +209,7 @@ func (r *MongoRepository) AddRegistration(ctx context.Context, reg Registration)
 	doc := registrationDocument{MemberID: reg.MemberID, EventID: reg.EventID, RegisteredAt: reg.RegisteredAt}
 	if !reg.PromotedAt.IsZero() {
 		doc.PromotedAt = &reg.PromotedAt
+		doc.Unpublished = true
 	}
 	_, err := r.registrations.InsertOne(ctx, doc)
 	if mongo.IsDuplicateKeyError(err) {
@@ -211,6 +217,39 @@ func (r *MongoRepository) AddRegistration(ctx context.Context, reg Registration)
 	}
 	if err != nil {
 		return fmt.Errorf("insertion de l'inscription : %w", err)
+	}
+	return nil
+}
+
+// PendingPromotions lit la boîte d'envoi, les promotions les plus anciennes d'abord.
+func (r *MongoRepository) PendingPromotions(ctx context.Context, limit int) ([]Promotion, error) {
+	cur, err := r.registrations.Find(ctx,
+		bson.D{{Key: "unpublished", Value: true}},
+		options.Find().SetSort(bson.D{{Key: "promotedAt", Value: 1}}).SetLimit(int64(limit)),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("lecture de la boîte d'envoi : %w", err)
+	}
+	var docs []registrationDocument
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, fmt.Errorf("lecture de la boîte d'envoi : %w", err)
+	}
+	out := make([]Promotion, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, Promotion{MemberID: d.MemberID, EventID: d.EventID, At: d.PromotedAt.UTC()})
+	}
+	return out, nil
+}
+
+// MarkPromotionPublished retire une promotion de la boîte d'envoi. La date fait partie du filtre : si le
+// membre a rendu la place puis été promu à nouveau, cette seconde promotion reste à publier.
+func (r *MongoRepository) MarkPromotionPublished(ctx context.Context, p Promotion) error {
+	_, err := r.registrations.UpdateOne(ctx,
+		bson.D{{Key: "memberId", Value: p.MemberID}, {Key: "eventId", Value: p.EventID}, {Key: "promotedAt", Value: p.At}},
+		bson.D{{Key: "$unset", Value: bson.D{{Key: "unpublished", Value: ""}}}},
+	)
+	if err != nil {
+		return fmt.Errorf("mise à jour de la boîte d'envoi : %w", err)
 	}
 	return nil
 }

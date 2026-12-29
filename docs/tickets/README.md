@@ -74,6 +74,6 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 036 | Administration : modifier et supprimer un événement (que deviennent les inscrits ?) | J6 | À faire |
 | 037 | Règles d'alerte Prometheus, testées par `promtool` (service muet, erreurs, latence, repli des recommandations) | J6 | À faire |
 | 038 | `make check` : la commande annoncée par CONTRIBUTING n'existe pas dans le Makefile | J6 | À faire |
-| 039 | [Route interne : l'adresse d'un membre, pour un service qui présente sa clé](039-contact-interne.md) | J6 | En cours |
+| 039 | [Route interne : l'adresse d'un membre, pour un service qui présente sa clé](039-contact-interne.md) | J6 | Terminé |
 
 Le détail d'un ticket J6 est écrit dans `NNN-nom.md` au moment où il passe « En cours ».

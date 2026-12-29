@@ -1,7 +1,7 @@
 # 039 · L'adresse d'un membre, pour un service
 
 - **Jalon** : J6
-- **Statut** : En cours
+- **Statut** : Terminé
 
 ## Besoin
 L'annonce d'une place attribuée ne porte que des identifiants (ADR 012). Le service de notifications

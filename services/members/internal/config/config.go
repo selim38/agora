@@ -22,6 +22,7 @@ type Config struct {
 	RefreshTokenTTL time.Duration // jeton de rafraîchissement
 	EventsAPIURL    string
 	NatsURL         string // facultatif : sans NATS, les places attribuées restent dans la boîte d'envoi
+	ServiceAPIKey   string // facultatif : sans clé, les routes /internal refusent tous les appels
 	AnthropicKey    string // facultatif : sans clé, les recommandations utilisent l'algorithme local
 	AnthropicModel  string
 }
@@ -35,6 +36,7 @@ func Load() (Config, error) {
 		JWTSecret:      os.Getenv("JWT_SECRET"),
 		EventsAPIURL:   getenv("EVENTS_API_URL", "http://localhost:8081"),
 		NatsURL:        os.Getenv("NATS_URL"),
+		ServiceAPIKey:  os.Getenv("SERVICE_API_KEY"),
 		AnthropicKey:   os.Getenv("ANTHROPIC_API_KEY"),
 		AnthropicModel: getenv("ANTHROPIC_MODEL", "claude-opus-5-5"),
 	}

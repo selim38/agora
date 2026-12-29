@@ -61,14 +61,15 @@ func Recover(log *slog.Logger) Middleware {
 	}
 }
 
-// RequireAPIKey protège un handler par une clé partagée envoyée dans l'en-tête X-Admin-Key.
-// Si aucune clé n'est configurée, l'accès est toujours refusé : on préfère fermer par défaut.
-func RequireAPIKey(key string, next http.HandlerFunc) http.HandlerFunc {
+// RequireServiceKey réserve un handler aux autres services, qui présentent une clé partagée dans
+// l'en-tête X-Service-Key. Si aucune clé n'est configurée, l'accès est toujours refusé : on préfère
+// fermer par défaut.
+func RequireServiceKey(key string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		got := r.Header.Get("X-Admin-Key")
+		got := r.Header.Get("X-Service-Key")
 		// Comparaison en temps constant : la durée ne révèle pas combien de caractères sont justes.
 		if key == "" || subtle.ConstantTimeCompare([]byte(got), []byte(key)) != 1 {
-			WriteError(w, http.StatusUnauthorized, "clé d'administration manquante ou invalide", nil)
+			WriteError(w, http.StatusUnauthorized, "clé de service manquante ou invalide", nil)
 			return
 		}
 		next(w, r)

@@ -78,7 +78,7 @@ func TestLoggerRecordsStatus(t *testing.T) {
 	}
 }
 
-func TestRequireAPIKey(t *testing.T) {
+func TestRequireServiceKey(t *testing.T) {
 	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
 	tests := []struct {
 		name       string
@@ -95,10 +95,10 @@ func TestRequireAPIKey(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
 			if tt.sent != "" {
-				r.Header.Set("X-Admin-Key", tt.sent)
+				r.Header.Set("X-Service-Key", tt.sent)
 			}
 			rec := httptest.NewRecorder()
-			RequireAPIKey(tt.configured, ok)(rec, r)
+			RequireServiceKey(tt.configured, ok)(rec, r)
 			if rec.Code != tt.want {
 				t.Errorf("statut = %d, attendu %d", rec.Code, tt.want)
 			}

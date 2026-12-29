@@ -20,6 +20,7 @@ go run ./cmd/seed                        # compte demo@agora.test / agora-demo-2
 | `TOKEN_TTL` | `15m` | Durée de validité d'un jeton d'accès |
 | `REFRESH_TOKEN_TTL` | `720h` | Durée de validité d'un jeton de rafraîchissement |
 | `EVENTS_API_URL` | `http://localhost:8081` | Service events |
+| `SERVICE_API_KEY` | vide | Clé exigée des autres services sur `/internal` ; vide, ces routes refusent tout appel |
 | `ANTHROPIC_API_KEY` | vide | Active les recommandations par l'API Claude |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Modèle utilisé pour les recommandations |
 

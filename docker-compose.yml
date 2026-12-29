@@ -20,6 +20,7 @@ x-members-env: &members-env
   MONGO_DB: agora_members
   JWT_SECRET: ${JWT_SECRET:-secret-local-uniquement-0123456789abcdef}
   EVENTS_API_URL: http://events:8081
+  SERVICE_API_KEY: ${SERVICE_API_KEY:-cle-service-locale-a-changer}
   NATS_URL: nats://nats:4222 # members démarre même si NATS ne répond pas : aucune dépendance déclarée plus bas
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}

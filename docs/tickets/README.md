@@ -69,10 +69,11 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 031 | [Métriques métier : places, liste d'attente, repli des recommandations](031-metriques-metier.md) | J6 | Terminé |
 | 032 | [Jetons d'accès de 15 min, session rafraîchie par `web`](032-session-courte.md) | J6 | Terminé |
 | 033 | [Publier « place attribuée » dans une file (boîte d'envoi MongoDB, NATS)](033-place-attribuee-file.md) | J6 | Terminé |
-| 034 | Service de notifications : prévenir par e-mail le membre promu (lit `agora.seat.assigned`, écarte les doublons) | J6 | À faire |
+| 034 | Service de notifications : prévenir par e-mail le membre promu (lit `agora.seat.assigned`, écarte les doublons, demande l'adresse par la route du 039) | J6 | À faire |
 | 035 | Administration : créer un événement depuis `/admin` (Server Action, clé gardée par `web`) | J6 | À faire |
 | 036 | Administration : modifier et supprimer un événement (que deviennent les inscrits ?) | J6 | À faire |
 | 037 | Règles d'alerte Prometheus, testées par `promtool` (service muet, erreurs, latence, repli des recommandations) | J6 | À faire |
 | 038 | `make check` : la commande annoncée par CONTRIBUTING n'existe pas dans le Makefile | J6 | À faire |
+| 039 | [Route interne : l'adresse d'un membre, pour un service qui présente sa clé](039-contact-interne.md) | J6 | En cours |
 
 Le détail d'un ticket J6 est écrit dans `NNN-nom.md` au moment où il passe « En cours ».

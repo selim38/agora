@@ -128,6 +128,7 @@ Chaque page produit une trace qui traverse les trois composants jusqu'à MongoDB
 | GET | `/me/recommendations` | 3 événements suggérés, avec la raison et la source (`claude` ou `local`) |
 | GET | `/events/{eventId}/seats` | Places prises et longueur de la liste d'attente |
 | GET | `/seats?eventIds=a,b,c` | Occupation de plusieurs événements en une requête |
+| GET | `/internal/members/{id}/contact` | Adresse e-mail et prénom d'un membre, pour un autre service (en-tête `X-Service-Key`) |
 | GET | `/healthz`, `/readyz`, `/metrics` | Vivacité, disponibilité, métriques Prometheus |
 
 </details>
@@ -170,6 +171,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | [010](docs/adr/010-metriques-prometheus.md) | Métriques avec Prometheus |
 | [011](docs/adr/011-limite-partagee-mongodb.md) | Limite de tentatives de connexion partagée dans MongoDB |
 | [012](docs/adr/012-boite-envoi-nats.md) | Boîte d'envoi MongoDB et NATS JetStream pour annoncer une place attribuée |
+| [013](docs/adr/013-cle-de-service.md) | Une clé partagée entre services pour lire l'adresse d'un membre |
 
 ## Méthode de travail
 
@@ -182,7 +184,7 @@ Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 - **Révocation des jetons** : la déconnexion révoque le jeton de rafraîchissement, mais un jeton d'accès déjà émis reste valide jusqu'à 15 min. Un jeton de rafraîchissement volé et réutilisé n'est pas détecté, et le partage d'un échange entre requêtes simultanées suppose une seule instance de `web` ([ADR 005](docs/adr/005-jwt.md)).
 - **Limite de tentatives** : les échecs sont dans MongoDB, donc communs à toutes les instances de `members` ([ADR 011](docs/adr/011-limite-partagee-mongodb.md)). Redis serait préférable à plusieurs milliers de connexions par seconde ; la vérification et l'enregistrement d'un échec ne sont pas atomiques (le dépassement est borné par les requêtes en vol).
 - **Administration** : la page `/admin` montre l'agenda complet et l'occupation des salles aux administrateurs, mais créer, modifier ou supprimer un événement passe encore par l'API (`X-Admin-Key`) (tickets 035 et 036). Un administrateur se crée par la commande `seed`, pas depuis l'interface.
-- **Notifications** : un membre promu depuis la liste d'attente le voit dans « Mon espace » (l'inscription garde `promotedAt`), mais n'est pas prévenu. L'annonce est publiée dans NATS ([ADR 012](docs/adr/012-boite-envoi-nats.md)) ; il manque le service qui la lit et envoie l'e-mail (ticket 034).
+- **Notifications** : un membre promu depuis la liste d'attente le voit dans « Mon espace » (l'inscription garde `promotedAt`), mais n'est pas prévenu. L'annonce est publiée dans NATS ([ADR 012](docs/adr/012-boite-envoi-nats.md)) ; `members` donne l'adresse du membre à un service qui présente sa clé ([ADR 013](docs/adr/013-cle-de-service.md)) ; il manque le service qui lit l'annonce et envoie l'e-mail (ticket 034).
 - **Alertes** : les métriques HTTP et métier sont dans Prometheus, mais aucune règle d'alerte ne les surveille encore ([ADR 010](docs/adr/010-metriques-prometheus.md), ticket 037).
 
 ## Structure

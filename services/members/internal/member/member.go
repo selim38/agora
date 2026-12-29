@@ -24,6 +24,12 @@ type Member struct {
 	IsAdmin bool `json:"isAdmin"`
 }
 
+// Contact est ce qu'un autre service a besoin de savoir pour écrire à un membre, et rien de plus.
+type Contact struct {
+	Email     string `json:"email"`
+	FirstName string `json:"firstName"`
+}
+
 // Credentials associe un membre au hash de son mot de passe. Usage interne uniquement.
 type Credentials struct {
 	Member       Member

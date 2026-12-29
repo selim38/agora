@@ -9,6 +9,7 @@ WEB=${WEB_URL:-http://localhost:3000}
 PROMETHEUS=${PROMETHEUS_URL:-http://localhost:9090}
 NATS=${NATS_MONITOR_URL:-http://localhost:8222}
 ADMIN_KEY=${ADMIN_API_KEY:-cle-admin-locale-a-changer}
+SERVICE_KEY=${SERVICE_API_KEY:-cle-service-locale-a-changer}
 
 pass() { printf '  ok  %s\n' "$1"; }
 fail() { printf '  ÉCHEC  %s\n' "$1" >&2; exit 1; }
@@ -55,6 +56,12 @@ grep -q '"isAdmin":true' <<<"$admin" && pass "connexion du compte d'administrati
 
 status=$(curl -s -o /dev/null -w '%{http_code}' "$MEMBERS/me")
 [ "$status" = 401 ] && pass "route protégée sans jeton : 401" || fail "route protégée : statut $status"
+
+member_id=$(sed -E 's/^\{"id":"([0-9a-f]+)".*/\1/' <<<"$me")
+contact=$(curl -fsS "$MEMBERS/internal/members/$member_id/contact" -H "X-Service-Key: $SERVICE_KEY")
+grep -q '"email":"demo@agora.test"' <<<"$contact" && pass "contact d'un membre lu avec la clé de service" || fail "contact : $contact"
+status=$(curl -s -o /dev/null -w '%{http_code}' "$MEMBERS/internal/members/$member_id/contact" -H "Authorization: Bearer $token")
+[ "$status" = 401 ] && pass "contact sans clé de service : 401" || fail "contact sans clé : statut $status"
 
 echo "Place attribuée depuis la liste d'attente"
 messages() { curl -fsS "$NATS/jsz" | sed -nE 's/^  "messages": ([0-9]+).*/\1/p'; }

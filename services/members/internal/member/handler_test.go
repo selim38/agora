@@ -34,11 +34,13 @@ func memberIDFromCtx(ctx context.Context) (string, bool) {
 	return id, ok
 }
 
+const testServiceKey = "cle-de-service"
+
 func newTestServer(t *testing.T) (*httptest.Server, testEnv) {
 	t.Helper()
 	env := newTestEnv()
 	mux := http.NewServeMux()
-	NewHandler(env.svc, fakeAuth{}, memberIDFromCtx).Register(mux)
+	NewHandler(env.svc, fakeAuth{}, memberIDFromCtx, testServiceKey).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, env
@@ -363,6 +365,53 @@ func TestHandlerRefreshAndLogout(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if resp := call(t, http.MethodPost, srv.URL+tt.path, "", tt.body); resp.StatusCode != tt.want {
 				t.Errorf("statut = %d, attendu %d", resp.StatusCode, tt.want)
+			}
+		})
+	}
+}
+
+func TestHandlerContact(t *testing.T) {
+	srv, env := newTestServer(t)
+	session, err := env.svc.SignUp(t.Context(), validSignUp())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name     string
+		memberID string
+		header   string
+		value    string
+		want     int
+		wantBody string
+	}{
+		{name: "bonne clé : le contact et rien d'autre du profil", memberID: session.Member.ID, header: "X-Service-Key", value: testServiceKey,
+			want: http.StatusOK, wantBody: `{"email":"camille.martin@exemple.test","firstName":"Camille"}`},
+		{name: "membre inconnu", memberID: "inconnu", header: "X-Service-Key", value: testServiceKey, want: http.StatusNotFound},
+		{name: "mauvaise clé", memberID: session.Member.ID, header: "X-Service-Key", value: "autre", want: http.StatusUnauthorized},
+		// Un membre connecté ne lit pas l'adresse d'un autre, ni même la sienne, par cette route.
+		{name: "jeton de membre au lieu de la clé", memberID: session.Member.ID, header: "Authorization", value: "Bearer " + session.Token, want: http.StatusUnauthorized},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/internal/members/"+tt.memberID+"/contact", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set(tt.header, tt.value)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != tt.want {
+				t.Fatalf("statut = %d, attendu %d", resp.StatusCode, tt.want)
+			}
+			if tt.wantBody == "" {
+				return
+			}
+			if got := jsonString(t, decodeBody[json.RawMessage](t, resp)); got != tt.wantBody {
+				t.Errorf("corps = %s, attendu %s", got, tt.wantBody)
 			}
 		})
 	}

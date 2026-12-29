@@ -121,7 +121,10 @@ func run(logger *slog.Logger) error {
 	// Métriques Prometheus : routes HTTP et faits métier (voir docs/adr/010).
 	httpMetrics := metrics.NewHTTP(registry)
 	mux.Handle("GET /metrics", metrics.Handler(registry))
-	member.NewHandler(svc, tokens, auth.MemberID).Register(mux)
+	if cfg.ServiceAPIKey == "" {
+		logger.Warn("SERVICE_API_KEY absente : les routes /internal refusent tous les appels")
+	}
+	member.NewHandler(svc, tokens, auth.MemberID, cfg.ServiceAPIKey).Register(mux)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

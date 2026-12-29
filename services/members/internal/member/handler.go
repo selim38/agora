@@ -29,14 +29,16 @@ type Recommendation struct {
 
 // Handler expose le service en HTTP.
 type Handler struct {
-	svc      *Service
-	auth     Authenticator
-	memberID func(context.Context) (string, bool)
+	svc        *Service
+	auth       Authenticator
+	memberID   func(context.Context) (string, bool)
+	serviceKey string
 }
 
-// NewHandler crée le handler. memberID lit l'identifiant placé dans le contexte par auth.
-func NewHandler(svc *Service, auth Authenticator, memberID func(context.Context) (string, bool)) *Handler {
-	return &Handler{svc: svc, auth: auth, memberID: memberID}
+// NewHandler crée le handler. memberID lit l'identifiant placé dans le contexte par auth ; serviceKey
+// est la clé exigée des autres services sur les routes /internal (vide : toujours refusées).
+func NewHandler(svc *Service, auth Authenticator, memberID func(context.Context) (string, bool), serviceKey string) *Handler {
+	return &Handler{svc: svc, auth: auth, memberID: memberID, serviceKey: serviceKey}
 }
 
 // Register déclare les routes.
@@ -53,6 +55,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /me/registrations", h.auth.RequireMember(h.register))
 	mux.HandleFunc("DELETE /me/registrations/{eventId}", h.auth.RequireMember(h.unregister))
 	mux.HandleFunc("GET /me/recommendations", h.auth.RequireMember(h.recommendations))
+
+	mux.HandleFunc("GET /internal/members/{id}/contact", httpx.RequireServiceKey(h.serviceKey, h.contact))
 }
 
 func (h *Handler) signUp(w http.ResponseWriter, r *http.Request) {
@@ -194,6 +198,15 @@ func (h *Handler) recommendations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
+func (h *Handler) contact(w http.ResponseWriter, r *http.Request) {
+	m, err := h.svc.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, Contact{Email: m.Email, FirstName: m.FirstName})
 }
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {

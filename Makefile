@@ -1,5 +1,5 @@
 # Raccourcis pour les commandes courantes. « make » sans argument affiche l'aide.
-SERVICES := events members
+SERVICES := events members notifications
 
 .DEFAULT_GOAL := help
 

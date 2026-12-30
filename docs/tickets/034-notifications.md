@@ -1,7 +1,7 @@
 # 034 · Prévenir par e-mail le membre promu
 
 - **Jalon** : J6
-- **Statut** : En cours
+- **Statut** : Terminé
 
 ## Besoin
 Quand une place se libère, le premier de la liste d'attente l'obtient, mais il ne l'apprend qu'en

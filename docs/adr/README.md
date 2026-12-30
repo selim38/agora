@@ -17,3 +17,4 @@ Un ADR (*Architecture Decision Record*) consigne une décision structurante : le
 | [011](011-limite-partagee-mongodb.md) | Limite de tentatives partagée dans MongoDB | Acceptée |
 | [012](012-boite-envoi-nats.md) | Boîte d'envoi MongoDB et NATS JetStream | Acceptée |
 | [013](013-cle-de-service.md) | Clé partagée entre services pour lire l'adresse d'un membre | Acceptée |
+| [014](014-notifications-par-e-mail.md) | Service de notifications sans base, au moins un e-mail par place | Acceptée |

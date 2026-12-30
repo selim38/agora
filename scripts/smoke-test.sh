@@ -8,6 +8,7 @@ MEMBERS=${MEMBERS_URL:-http://localhost:8082}
 WEB=${WEB_URL:-http://localhost:3000}
 PROMETHEUS=${PROMETHEUS_URL:-http://localhost:9090}
 NATS=${NATS_MONITOR_URL:-http://localhost:8222}
+MAILPIT=${MAILPIT_URL:-http://localhost:8025}
 ADMIN_KEY=${ADMIN_API_KEY:-cle-admin-locale-a-changer}
 SERVICE_KEY=${SERVICE_API_KEY:-cle-service-locale-a-changer}
 
@@ -81,7 +82,6 @@ small_id=$(curl -fsS -X POST "$EVENTS/events" -H "X-Admin-Key: $ADMIN_KEY" -H 'C
 first=$(signup premier) && second=$(signup second)
 book "$first" && book "$second"
 curl -fsS -o /dev/null -X DELETE "$MEMBERS/me/registrations/$small_id" -H "Authorization: Bearer $first"
-curl -fsS -o /dev/null -X DELETE "$EVENTS/events/$small_id" -H "X-Admin-Key: $ADMIN_KEY"
 # Le relais lit la boîte d'envoi toutes les 2 s.
 for _ in $(seq 15); do
   after=$(messages)
@@ -89,6 +89,16 @@ for _ in $(seq 15); do
   sleep 1
 done
 [ "$after" -gt "$before" ] && pass "annonce publiée dans NATS" || fail "aucune annonce dans NATS"
+# notifications cherche la file toutes les 10 s tant que members n'a rien publié.
+address=$(curl -fsS "$MEMBERS/me" -H "Authorization: Bearer $second" | sed -E 's/.*"email":"([^"]+)".*/\1/')
+for _ in $(seq 30); do
+  mail=$(curl -fsS "$MAILPIT/api/v1/search?query=to:$address")
+  grep -q "Une place s'est libérée : Test de fumée" <<<"$mail" && break
+  sleep 1
+done
+grep -q "Une place s'est libérée : Test de fumée" <<<"$mail" && pass "membre promu prévenu par e-mail" || fail "aucun e-mail pour $address"
+# Supprimé seulement maintenant : sans son événement, l'annonce aurait été abandonnée.
+curl -fsS -o /dev/null -X DELETE "$EVENTS/events/$small_id" -H "X-Admin-Key: $ADMIN_KEY"
 
 echo "Frontend"
 agenda=$(curl -fsS "$WEB/evenements")

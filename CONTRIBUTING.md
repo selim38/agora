@@ -26,6 +26,6 @@ Ces règles sont les mêmes sur mes trois projets ([Agora](https://github.com/se
 
 ## Propre à Agora
 
-- Les deux services Go ne partagent aucun code : ce qui se ressemble (`httpx`, `telemetry`) est dupliqué exprès, pour qu'ils se déploient l'un sans l'autre ([ADR 001](docs/adr/001-microservices-monorepo.md)).
+- Les services Go ne partagent aucun code : ce qui se ressemble (`httpx`, `telemetry`) est dupliqué exprès, pour qu'ils se déploient l'un sans l'autre ([ADR 001](docs/adr/001-microservices-monorepo.md)).
 - Une règle métier se teste sur un *fake* en mémoire ; une requête MongoDB se teste sur un vrai MongoDB (`make test-integration`).
 - Le navigateur ne parle jamais aux services : tout passe par les Server Components et les Server Actions de `web`.

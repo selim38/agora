@@ -113,6 +113,26 @@ services:
     volumes:
       - nats-data:/data
 
+  # Prévient par e-mail les membres promus (voir docs/adr/014). depends_on lance NATS et Mailpit sans attendre
+  # qu'ils soient prêts : le service réessaie tant que l'un des autres ne répond pas.
+  notifications:
+    build: ./services/notifications
+    image: agora/notifications:local
+    environment:
+      NATS_URL: nats://nats:4222
+      EVENTS_API_URL: http://events:8081
+      MEMBERS_API_URL: http://members:8082
+      SERVICE_API_KEY: ${SERVICE_API_KEY:-cle-service-locale-a-changer}
+      SMTP_ADDR: mailpit:1025
+      WEB_URL: http://localhost:${WEB_PORT:-3000}
+    depends_on: [nats, mailpit]
+
+  # Mailpit reçoit tous les e-mails sans en envoyer aucun, et les affiche sur http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+
   # Jaeger reçoit les traces (OTLP sur 4318) et les affiche. Données en mémoire : perdues à l'arrêt.
   jaeger:
     image: jaegertracing/jaeger:2.14.0

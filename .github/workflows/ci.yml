@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [events, members]
+        service: [events, members, notifications]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Construire et démarrer
-        run: docker compose up --build --detach --wait --wait-timeout 180 web prometheus nats
+        run: docker compose up --build --detach --wait --wait-timeout 180 web prometheus notifications
 
       - name: Vérifier l'API et le frontend
         run: ./scripts/smoke-test.sh

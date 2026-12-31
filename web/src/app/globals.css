@@ -26,6 +26,7 @@
 }
 
 :root {
+  color-scheme: light dark; /* les contrôles du navigateur (calendrier, barres de défilement) suivent le thème */
   --bandeau: #2b30d9;
   --bandeau-encre: #f6f7ff;
   --bandeau-brume: #cdd0ff; /* texte secondaire : 5,6:1 sur le bandeau */

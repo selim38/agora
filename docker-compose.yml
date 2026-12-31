@@ -13,7 +13,7 @@ x-otel-env: &otel-env
 x-events-env: &events-env
   MONGO_URI: mongodb://mongo:27017
   MONGO_DB: agora_events
-  ADMIN_API_KEY: ${ADMIN_API_KEY:-cle-admin-locale-a-changer}
+  ADMIN_API_KEY: &admin-key ${ADMIN_API_KEY:-cle-admin-locale-a-changer}
 
 x-members-env: &members-env
   MONGO_URI: mongodb://mongo:27017
@@ -94,6 +94,7 @@ services:
       <<: *otel-env
       EVENTS_API_URL: http://events:8081
       MEMBERS_API_URL: http://members:8082
+      ADMIN_API_KEY: *admin-key # présentée à events quand un administrateur crée un événement
       COOKIE_SECURE: "false" # HTTP en local ; en production derrière HTTPS, laisser la valeur par défaut
     ports:
       - "${WEB_PORT:-3000}:3000"

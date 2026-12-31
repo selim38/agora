@@ -19,6 +19,12 @@ export default function AdminPage() {
         <p className="mt-4 max-w-xl text-lg text-brume">
           Tout l&apos;agenda, événements passés compris, avec l&apos;occupation de chaque salle.
         </p>
+        <Link
+          href="/admin/nouveau"
+          className="mt-6 inline-block rounded-sm bg-outremer px-4 py-3 font-semibold text-outremer-encre hover:bg-encre hover:text-salle"
+        >
+          Créer un événement
+        </Link>
       </Bandeau>
       <Contenu>
         <Suspense fallback={<p className="text-brume">Chargement de l&apos;agenda…</p>}>

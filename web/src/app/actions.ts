@@ -12,9 +12,13 @@ export type FormState = {
   error?: string;
   fields?: Record<string, string>;
   values?: Record<string, string>;
+  themes?: string[]; // cases cochées
 };
 
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
+
+/** Le service nomme chaque champ refusé ; le message général renvoie alors vers eux. */
+const formError = (error: string) => (error === "données invalides" ? "Vérifiez les champs signalés." : error);
 
 export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const email = text(formData, "email");
@@ -33,13 +37,14 @@ export async function signUpAction(_prev: FormState, formData: FormData): Promis
     lastName: text(formData, "lastName"),
     company: text(formData, "company"),
   };
+  const interests = formData.getAll("interests").map(String);
   const res = await signUp({
     ...values,
     password: String(formData.get("password") ?? ""),
-    interests: formData.getAll("interests").map(String),
+    interests,
   });
   if (!res.ok) {
-    return { error: res.error === "données invalides" ? "Vérifiez les champs signalés." : res.error, fields: res.fields, values };
+    return { error: formError(res.error), fields: res.fields, values, themes: interests };
   }
   await setSession(res.data);
   redirect("/mon-espace");

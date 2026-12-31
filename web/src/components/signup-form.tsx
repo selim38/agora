@@ -2,8 +2,7 @@
 
 import { useActionState } from "react";
 import { signUpAction, type FormState } from "@/app/actions";
-import { INTERESTS } from "@/lib/interests";
-import { Field, FormError, SubmitButton } from "./form-controls";
+import { Field, FormError, SubmitButton, ThemePicker } from "./form-controls";
 
 export function SignUpForm() {
   const [state, action, pending] = useActionState<FormState, FormData>(signUpAction, {});
@@ -28,22 +27,13 @@ export function SignUpForm() {
         hint="10 caractères minimum."
         error={f.password}
       />
-      <fieldset>
-        <legend className="font-medium">Thèmes qui vous intéressent</legend>
-        <p className="mt-1 text-sm text-brume">Ils servent à vous suggérer des événements.</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {INTERESTS.map((interest) => (
-            <label
-              key={interest}
-              className="cursor-pointer rounded-sm bg-salle px-3 py-1.5 text-sm ring-1 ring-ligne hover:ring-encre has-checked:bg-encre has-checked:text-salle has-checked:ring-encre has-focus-visible:outline-2 has-focus-visible:outline-outremer"
-            >
-              <input type="checkbox" name="interests" value={interest} className="sr-only" />
-              {interest}
-            </label>
-          ))}
-        </div>
-        {f.interests && <p className="mt-1.5 text-sm font-medium text-complet">{f.interests}</p>}
-      </fieldset>
+      <ThemePicker
+        label="Thèmes qui vous intéressent"
+        name="interests"
+        hint="Ils servent à vous suggérer des événements."
+        selected={state.themes}
+        error={f.interests}
+      />
       <SubmitButton pending={pending}>Créer mon compte</SubmitButton>
     </form>
   );

@@ -26,7 +26,7 @@ flowchart LR
   E --> DB[("MongoDB Atlas<br/>ou Amazon DocumentDB")]
   M --> DB
   M -.-> C[API Claude]
-  SM[Secrets Manager] -.-> E & M & N
+  SM[Secrets Manager] -.-> W & E & M & N
 ```
 
 | Besoin | Service AWS | Pourquoi |
@@ -47,8 +47,8 @@ flowchart LR
 1. **Infrastructure as code** (Terraform ou AWS CDK) : VPC, ECR, cluster ECS, ALB, rôles IAM, secrets.
 2. **Base** : cluster MongoDB Atlas (réplica set, donc transactions possibles, voir ADR 004), accès limité au VPC.
 3. **Pipeline** : un job `deploy` après la CI sur `main` : build des images, poussée vers ECR (tag = SHA du commit), mise à jour des services ECS. Déploiement progressif avec retour arrière automatique si les healthchecks échouent.
-4. **Configuration production** : `COOKIE_SECURE` par défaut (HTTPS), secrets générés, `ADMIN_API_KEY` réservée à l'équipe éditoriale.
-5. **Seed** : exécuté une fois comme tâche ECS ponctuelle (environnement de démonstration uniquement).
+4. **Configuration production** : `COOKIE_SECURE` par défaut (HTTPS), secrets générés, `ADMIN_API_KEY` donnée à `events` et à `web` seulement.
+5. **Seed** : exécuté une fois comme tâche ECS ponctuelle (environnement de démonstration uniquement). Il crée un administrateur dont le mot de passe est public, et qui peut créer des événements : le changer avant d'exposer l'adresse.
 
 ## Coût estimé (démonstration, région eu-west-3)
 

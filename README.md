@@ -14,7 +14,7 @@ Projet personnel de démonstration, construit comme un produit réel : trois mic
 
 | | |
 |---|---|
-| **Ce que fait l'application** | Un visiteur consulte l'agenda et le filtre par thème. Un membre crée son compte, réserve une place sur le plan de salle, rejoint la liste d'attente si c'est complet (et récupère automatiquement une place libérée, avec un e-mail pour le prévenir), exporte l'événement vers son agenda et reçoit 3 suggestions argumentées. |
+| **Ce que fait l'application** | Un visiteur consulte l'agenda et le filtre par thème. Un administrateur crée les événements. Un membre crée son compte, réserve une place sur le plan de salle, rejoint la liste d'attente si c'est complet (et récupère automatiquement une place libérée, avec un e-mail pour le prévenir), exporte l'événement vers son agenda et reçoit 3 suggestions argumentées. |
 | **Architecture** | 2 services Go indépendants (chacun sa base), un troisième qui envoie les e-mails à partir d'une file, et un frontend Next.js qui sert de *Backend for Frontend*. Le navigateur ne parle jamais directement aux services. |
 | **Qualité** | Tests unitaires (fakes en mémoire), tests d'intégration sur un vrai MongoDB (testcontainers), tests HTTP de chaque route, test de bout en bout dans la CI, linters stricts. |
 | **Points techniques à regarder** | Réservation de place et promotion depuis la liste d'attente atomiques sous concurrence ([tests](services/members/internal/member/mongo_repository_integration_test.go)), JWT durci et limite de tentatives ([auth](services/members/internal/auth/token.go), [limiteur](services/members/internal/member/mongo_login_limiter.go)), traçage de Next.js à MongoDB ([telemetry](services/members/internal/telemetry/telemetry.go)), LLM avec sortie JSON contrainte et repli automatique ([recommend](services/members/internal/recommend/claude.go)), Server Components + Suspense ([web](web/src/app/evenements/page.tsx)). |
@@ -159,7 +159,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | File de messages | vrai serveur NATS dans le processus de test | Une annonce publiée deux fois n'est gardée qu'une fois ; publication reprise au retour de NATS ; une annonce qui échoue est représentée, la lecture reprend où elle s'était arrêtée |
 | E-mails | faux serveur SMTP dans le processus de test | Accents et en-têtes corrects, un titre d'événement ne peut pas ajouter d'en-tête, refus définitif distingué d'une panne |
 | Client externe | faux serveurs `httptest` | Client `events` (délais, pannes) et SDK Claude (refus, 429, JSON invalide → repli) |
-| Frontend | Vitest | Plan de salle, dates et heures à la française, fichier .ics conforme, protection contre les redirections ouvertes, lecture groupée des événements en un appel, session expirée rafraîchie une seule fois pour des requêtes simultanées |
+| Frontend | Vitest | Plan de salle, dates et heures à la française, fichier .ics conforme, heure saisie à Luxembourg convertie en UTC (changements d'heure compris), création d'événement refusée à un membre ordinaire, protection contre les redirections ouvertes, lecture groupée des événements en un appel, session expirée rafraîchie une seule fois pour des requêtes simultanées |
 | Bout en bout | Docker Compose + [smoke-test](scripts/smoke-test.sh) | La plateforme complète démarre et le parcours membre fonctionne |
 
 ## Décisions techniques
@@ -180,6 +180,7 @@ make lint               # golangci-lint, ESLint, TypeScript
 | [012](docs/adr/012-boite-envoi-nats.md) | Boîte d'envoi MongoDB et NATS JetStream pour annoncer une place attribuée |
 | [013](docs/adr/013-cle-de-service.md) | Une clé partagée entre services pour lire l'adresse d'un membre |
 | [014](docs/adr/014-notifications-par-e-mail.md) | Un service de notifications sans base, au moins un e-mail par place |
+| [015](docs/adr/015-cle-admin-dans-web.md) | `web` vérifie le rôle et porte la clé d'administration |
 
 ## Méthode de travail
 
@@ -191,7 +192,7 @@ Ce qu'un vrai produit ajouterait, et pourquoi ce n'est pas là :
 
 - **Révocation des jetons** : la déconnexion révoque le jeton de rafraîchissement, mais un jeton d'accès déjà émis reste valide jusqu'à 15 min. Un jeton de rafraîchissement volé et réutilisé n'est pas détecté, et le partage d'un échange entre requêtes simultanées suppose une seule instance de `web` ([ADR 005](docs/adr/005-jwt.md)).
 - **Limite de tentatives** : les échecs sont dans MongoDB, donc communs à toutes les instances de `members` ([ADR 011](docs/adr/011-limite-partagee-mongodb.md)). Redis serait préférable à plusieurs milliers de connexions par seconde ; la vérification et l'enregistrement d'un échec ne sont pas atomiques (le dépassement est borné par les requêtes en vol).
-- **Administration** : la page `/admin` montre l'agenda complet et l'occupation des salles aux administrateurs, mais créer, modifier ou supprimer un événement passe encore par l'API (`X-Admin-Key`) (tickets 035 et 036). Un administrateur se crée par la commande `seed`, pas depuis l'interface.
+- **Administration** : la page `/admin` montre l'agenda complet et l'occupation des salles aux administrateurs, et permet de créer un événement ; modifier ou supprimer passe encore par l'API (`X-Admin-Key`, ticket 036). La clé étant commune, `events` ne sait pas quel administrateur a créé un événement ([ADR 015](docs/adr/015-cle-admin-dans-web.md)). Un administrateur se crée par la commande `seed`, pas depuis l'interface.
 - **Notifications** : un membre promu depuis la liste d'attente reçoit un e-mail, en double si le service tombe juste après l'envoi. L'envoi SMTP n'a ni authentification ni chiffrement, à ajouter avant un vrai fournisseur (ticket 040), et `notifications` n'a pas encore de traces ni de métriques (ticket 041) ([ADR 014](docs/adr/014-notifications-par-e-mail.md)).
 - **Alertes** : les métriques HTTP et métier sont dans Prometheus, mais aucune règle d'alerte ne les surveille encore ([ADR 010](docs/adr/010-metriques-prometheus.md), ticket 037).
 

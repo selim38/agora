@@ -2,6 +2,9 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
+import { requireAdmin } from "@/lib/admin";
+import { createEvent } from "@/lib/events";
+import { localToIso } from "@/lib/local-time";
 import { login, registerToEvent, revokeSession, signUp, unregisterFromEvent } from "@/lib/members";
 import { clearSession, getRefreshToken, getToken, safeNextPath, setSession } from "@/lib/session";
 
@@ -12,9 +15,13 @@ export type FormState = {
   error?: string;
   fields?: Record<string, string>;
   values?: Record<string, string>;
+  themes?: string[]; // cases cochées
 };
 
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
+
+/** Le service nomme chaque champ refusé ; le message général renvoie alors vers eux. */
+const formError = (error: string) => (error === "données invalides" ? "Vérifiez les champs signalés." : error);
 
 export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const email = text(formData, "email");
@@ -33,13 +40,14 @@ export async function signUpAction(_prev: FormState, formData: FormData): Promis
     lastName: text(formData, "lastName"),
     company: text(formData, "company"),
   };
+  const interests = formData.getAll("interests").map(String);
   const res = await signUp({
     ...values,
     password: String(formData.get("password") ?? ""),
-    interests: formData.getAll("interests").map(String),
+    interests,
   });
   if (!res.ok) {
-    return { error: res.error === "données invalides" ? "Vérifiez les champs signalés." : res.error, fields: res.fields, values };
+    return { error: formError(res.error), fields: res.fields, values, themes: interests };
   }
   await setSession(res.data);
   redirect("/mon-espace");
@@ -82,4 +90,31 @@ export async function registrationAction(_prev: RegistrationState, formData: For
   // Les pages sont rendues à la requête : refresh() renvoie la page à jour dans la même réponse.
   refresh();
   return {};
+}
+
+/** Création d'un événement par un administrateur. Les règles de validation sont celles du service events. */
+export async function createEventAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  // Une action s'appelle par un simple POST, sans passer par la page : elle vérifie le rôle elle-même.
+  await requireAdmin();
+
+  const values = {
+    title: text(formData, "title"),
+    description: text(formData, "description"),
+    startsAt: text(formData, "startsAt"),
+    endsAt: text(formData, "endsAt"),
+    venue: text(formData, "venue"),
+    city: text(formData, "city"),
+    capacity: text(formData, "capacity"),
+  };
+  const tags = formData.getAll("tags").map(String);
+  const res = await createEvent({
+    ...values,
+    startsAt: localToIso(values.startsAt),
+    endsAt: localToIso(values.endsAt),
+    // Une saisie qui n'est pas un nombre entier devient 0, que le service refuse sous le champ.
+    capacity: /^\d+$/.test(values.capacity) ? Number(values.capacity) : 0,
+    tags,
+  });
+  if (!res.ok) return { error: formError(res.error), fields: res.fields, values, themes: tags };
+  redirect(`/evenements/${res.data.id}`);
 }

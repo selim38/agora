@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import type { Result } from "./members";
 
 // Accès au service Go « events ». Ce module ne s'exécute que côté serveur :
 // le navigateur ne parle jamais directement aux services Go (Next.js sert de BFF).
@@ -83,6 +84,57 @@ export async function getEventsByIds(ids: string[]): Promise<Map<string, AgoraEv
     chunks.map((chunk) => getJSON<AgoraEvent[]>(`/events?ids=${chunk.map(encodeURIComponent).join(",")}`)),
   );
   return new Map(pages.flat().map((event) => [event.id, event]));
+}
+
+/** Ce qu'un administrateur saisit. Une date absente est refusée par le service, comme tout champ obligatoire. */
+export type EventInput = {
+  title: string;
+  description: string;
+  startsAt?: string; // ISO 8601, UTC
+  endsAt?: string;
+  venue: string;
+  city: string;
+  capacity: number;
+  tags: string[];
+};
+
+/**
+ * Crée un événement avec la clé d'administration de web. Le service events ne sait pas qui la présente :
+ * c'est à l'appelant de vérifier d'abord le rôle du membre (requireAdmin).
+ */
+export async function createEvent(input: EventInput): Promise<Result<AgoraEvent>> {
+  let res: Response;
+  try {
+    res = await fetch(`${EVENTS_API_URL}/events`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Admin-Key": process.env.ADMIN_API_KEY ?? "",
+      },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    // Après un délai dépassé, l'événement a pu être créé quand même : réessayer sans regarder ferait un doublon.
+    return {
+      ok: false,
+      status: 503,
+      error: "Le service des événements ne répond pas. Vérifiez l'agenda avant de réessayer.",
+    };
+  }
+
+  const payload = await res.json().catch(() => null);
+  if (res.ok) return { ok: true, data: payload as AgoraEvent };
+  if (res.status === 401) {
+    console.error("création d'événement : clé refusée par events, vérifier ADMIN_API_KEY");
+    return {
+      ok: false,
+      status: 401,
+      error: "La clé d'administration du site est absente ou refusée. Votre saisie n'est pas en cause.",
+    };
+  }
+  return { ok: false, status: res.status, error: payload?.error ?? "Une erreur est survenue.", fields: payload?.fields };
 }
 
 /** Liste des tags présents, triés alphabétiquement. */

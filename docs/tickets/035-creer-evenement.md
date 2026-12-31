@@ -1,7 +1,7 @@
 # 035 · Créer un événement depuis /admin
 
 - **Jalon** : J6
-- **Statut** : En cours
+- **Statut** : Terminé
 
 ## Besoin
 Un administrateur voit l'agenda dans `/admin`, mais pour y ajouter un événement il doit appeler l'API de

@@ -18,3 +18,4 @@ Un ADR (*Architecture Decision Record*) consigne une décision structurante : le
 | [012](012-boite-envoi-nats.md) | Boîte d'envoi MongoDB et NATS JetStream | Acceptée |
 | [013](013-cle-de-service.md) | Clé partagée entre services pour lire l'adresse d'un membre | Acceptée |
 | [014](014-notifications-par-e-mail.md) | Service de notifications sans base, au moins un e-mail par place | Acceptée |
+| [015](015-cle-admin-dans-web.md) | `web` vérifie le rôle et porte la clé d'administration | Acceptée |

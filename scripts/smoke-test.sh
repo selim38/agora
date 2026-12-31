@@ -114,6 +114,26 @@ espace=$(curl -fsS -i "$WEB/mon-espace" -H "Cookie: agora_refresh=$refresh")
 { grep -qi '^set-cookie: agora_session=' <<<"$espace" && grep -q "Mes places" <<<"$espace"; } \
   && pass "session expirée rafraîchie par web" || fail "web ne rafraîchit pas la session"
 
+# Le formulaire de création est soumis comme par un navigateur sans JavaScript : les champs $ACTION_… sont ceux
+# que Next.js écrit dans la page pour désigner la Server Action.
+admin_token=$(sed -E 's/.*"token":"([^"]+)".*/\1/' <<<"$admin")
+form=$(curl -fsS "$WEB/admin/nouveau" -H "Cookie: agora_session=$admin_token")
+action_id=$(sed -nE 's/.*name="\$ACTION_1:0" value="\{&quot;id&quot;:&quot;([0-9a-f]+)&quot;.*/\1/p' <<<"$form")
+create_from_web() { # soumet le formulaire avec le jeton donné ; affiche le statut et la redirection
+  curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$WEB/admin/nouveau" -H "Cookie: agora_session=$1" \
+    -F '$ACTION_REF_1=' -F "\$ACTION_1:0={\"id\":\"$action_id\",\"bound\":\"\$@1\"}" -F '$ACTION_1:1=[{}]' \
+    -F 'title=Test de fumée (web)' -F 'startsAt=2099-07-01T18:30' -F 'endsAt=2099-07-01T19:30' \
+    -F 'venue=Salle test' -F 'city=Luxembourg' -F 'capacity=1'
+}
+created=$(create_from_web "$admin_token")
+web_event_id=$(sed -nE 's|^303 .*/evenements/([0-9a-f]+)$|\1|p' <<<"$created")
+[ -n "$web_event_id" ] && pass "événement créé depuis /admin" || fail "création depuis /admin : $created"
+web_event=$(curl -fsS "$EVENTS/events/$web_event_id")
+curl -fsS -o /dev/null -X DELETE "$EVENTS/events/$web_event_id" -H "X-Admin-Key: $ADMIN_KEY"
+grep -q '"startsAt":"2099-07-01T16:30:00Z"' <<<"$web_event" && pass "heure de Luxembourg enregistrée en UTC" || fail "heure : $web_event"
+refused=$(create_from_web "$token")
+[ "$refused" = "404 " ] && pass "création refusée à un membre ordinaire : 404" || fail "création par un membre : $refused"
+
 echo "Métriques"
 metrics=$(curl -fsS "$MEMBERS/metrics")
 grep -q 'route="POST /auth/login"' <<<"$metrics" && pass "members mesure ses routes" || fail "métrique de route absente de members"

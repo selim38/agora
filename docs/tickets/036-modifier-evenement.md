@@ -1,7 +1,7 @@
 # 036 · Modifier un événement depuis /admin
 
 - **Jalon** : J6
-- **Statut** : En cours
+- **Statut** : Terminé
 
 ## Besoin
 Une faute dans un titre ou un changement de salle se corrige encore avec `curl` et la clé `X-Admin-Key`.

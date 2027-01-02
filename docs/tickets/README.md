@@ -71,7 +71,7 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 033 | [Publier « place attribuée » dans une file (boîte d'envoi MongoDB, NATS)](033-place-attribuee-file.md) | J6 | Terminé |
 | 034 | [Service de notifications : prévenir par e-mail le membre promu](034-notifications.md) | J6 | Terminé |
 | 035 | [Administration : créer un événement depuis `/admin`](035-creer-evenement.md) | J6 | Terminé |
-| 036 | [Administration : modifier un événement](036-modifier-evenement.md) | J6 | En cours |
+| 036 | [Administration : modifier un événement](036-modifier-evenement.md) | J6 | Terminé |
 | 037 | Règles d'alerte Prometheus, testées par `promtool` (service muet, erreurs, latence, repli des recommandations) | J6 | À faire |
 | 038 | `make check` : la commande annoncée par CONTRIBUTING n'existe pas dans le Makefile | J6 | À faire |
 | 039 | [Route interne : l'adresse d'un membre, pour un service qui présente sa clé](039-contact-interne.md) | J6 | Terminé |

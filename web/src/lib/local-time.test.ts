@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localToIso } from "./local-time";
+import { isoToLocal, localToIso } from "./local-time";
 
 describe("localToIso", () => {
   it.each([
@@ -15,5 +15,16 @@ describe("localToIso", () => {
     { name: "pas une date", value: "demain", want: undefined },
   ])("$name", ({ value, want }) => {
     expect(localToIso(value)).toBe(want);
+  });
+});
+
+describe("isoToLocal", () => {
+  it.each([
+    { name: "l'hiver", iso: "2026-01-15T17:30:00Z", want: "2026-01-15T18:30" },
+    { name: "l'été", iso: "2026-07-03T16:30:00Z", want: "2026-07-03T18:30" },
+    { name: "minuit s'écrit 00, au jour suivant", iso: "2026-12-31T23:00:00Z", want: "2027-01-01T00:00" },
+  ])("$name, et localToIso revient au même instant", ({ iso, want }) => {
+    expect(isoToLocal(iso)).toBe(want);
+    expect(localToIso(want)).toBe(new Date(iso).toISOString());
   });
 });

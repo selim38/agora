@@ -71,11 +71,13 @@ testés, et un recruteur comprend le projet en 2 minutes grâce au README.
 | 033 | [Publier « place attribuée » dans une file (boîte d'envoi MongoDB, NATS)](033-place-attribuee-file.md) | J6 | Terminé |
 | 034 | [Service de notifications : prévenir par e-mail le membre promu](034-notifications.md) | J6 | Terminé |
 | 035 | [Administration : créer un événement depuis `/admin`](035-creer-evenement.md) | J6 | Terminé |
-| 036 | Administration : modifier et supprimer un événement (que deviennent les inscrits ?) | J6 | À faire |
+| 036 | [Administration : modifier un événement](036-modifier-evenement.md) | J6 | Terminé |
 | 037 | Règles d'alerte Prometheus, testées par `promtool` (service muet, erreurs, latence, repli des recommandations) | J6 | À faire |
 | 038 | `make check` : la commande annoncée par CONTRIBUTING n'existe pas dans le Makefile | J6 | À faire |
 | 039 | [Route interne : l'adresse d'un membre, pour un service qui présente sa clé](039-contact-interne.md) | J6 | Terminé |
 | 040 | E-mails : authentification et chiffrement SMTP, pour un vrai fournisseur | J6 | À faire |
 | 041 | Traces et métriques de `notifications` : suivre une place, de la désinscription à l'e-mail | J6 | À faire |
+| 042 | Agrandir une salle complète : attribuer les places ajoutées à la liste d'attente | J6 | À faire |
+| 043 | Administration : supprimer un événement (que deviennent les inscrits ?) | J6 | À faire |
 
 Le détail d'un ticket J6 est écrit dans `NNN-nom.md` au moment où il passe « En cours ».

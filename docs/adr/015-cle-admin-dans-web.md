@@ -16,6 +16,7 @@ Le service `events` protège l'écriture par une clé (`X-Admin-Key`). Le rôle 
 - **`events` interroge `members`** : `members` appelle déjà `events` ; les deux services dépendraient l'un de l'autre.
 
 ## Conséquences
+- Une règle qui croise l'agenda et les inscriptions se vérifie dans `web`, qui lit déjà les deux : ne pas réduire une salle sous les places réservées (ticket 036). Elle ne protège pas d'un appel direct à `events` avec la clé.
 - `web` devient un composant de confiance : qui lit ses variables d'environnement peut modifier l'agenda.
 - `events` ne sait pas quel administrateur a agi. Un journal d'audit demanderait de lui transmettre l'identifiant du membre.
 - Changer la clé oblige à redéployer `events` et `web` ensemble.

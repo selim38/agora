@@ -23,3 +23,8 @@ export function localToIso(value: string): string | undefined {
   const guess = asUtc - offsetAt(asUtc);
   return new Date(asUtc - offsetAt(guess)).toISOString();
 }
+
+/** L'inverse de localToIso : une date ISO en valeur de champ datetime-local, à l'heure de Luxembourg et à la minute. */
+export function isoToLocal(iso: string): string {
+  return localFormat.format(new Date(iso)).slice(0, "2026-07-03 18:30".length).replace(" ", "T");
+}

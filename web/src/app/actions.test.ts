@@ -12,10 +12,11 @@ vi.mock("next/navigation", () => ({
   },
 }));
 const getCurrentMember = vi.fn();
-vi.mock("@/lib/members", () => ({ getCurrentMember }));
+const getSeatStats = vi.fn();
+vi.mock("@/lib/members", () => ({ getCurrentMember, getSeatStats }));
 vi.mock("@/lib/session", () => ({}));
 
-const { createEventAction } = await import("./actions");
+const { createEventAction, updateEventAction } = await import("./actions");
 
 const fetchMock = vi.fn();
 
@@ -29,12 +30,12 @@ const filled: Record<string, string> = {
   capacity: "40",
 };
 
-function submit(changes: Record<string, string> = {}) {
+function submit(changes: Record<string, string> = {}, action = createEventAction) {
   const formData = new FormData();
   for (const [name, value] of Object.entries({ ...filled, ...changes })) formData.set(name, value);
   formData.append("tags", "ia");
   formData.append("tags", "tech");
-  return createEventAction({}, formData);
+  return action({}, formData);
 }
 
 const sentBody = () => JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -105,5 +106,64 @@ describe("createEventAction", () => {
 
     expect(state.error).toMatch(/Vérifiez l'agenda/);
     expect(state.values).toEqual(filled);
+  });
+});
+
+describe("updateEventAction", () => {
+  const save = (changes: Record<string, string> = {}) => submit({ eventId: "e1", ...changes }, updateEventAction);
+  const occupancy = (taken: number, waitlist: number) =>
+    getSeatStats.mockReset().mockResolvedValue(new Map([["e1", { eventId: "e1", taken, waitlist }]]));
+
+  beforeEach(() => {
+    occupancy(12, 0);
+    fetchMock.mockImplementation(async () => Response.json({ id: "e1" }));
+  });
+
+  it("un membre ordinaire ne modifie rien, même en appelant l'action sans la page", async () => {
+    getCurrentMember.mockResolvedValue({ member: { id: "m2", isAdmin: false }, token: "jeton" });
+
+    await expect(save()).rejects.toThrow("notFound");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("remplace l'événement désigné, puis ouvre sa page", async () => {
+    await expect(save()).rejects.toThrow("redirect:/evenements/e1");
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/events\/e1$/);
+    expect(init.method).toBe("PUT");
+    expect(init.headers["X-Admin-Key"]).toBe("cle-de-test");
+    expect(sentBody()).toMatchObject({ title: filled.title, startsAt: "2027-07-03T16:30:00.000Z", capacity: 40 });
+  });
+
+  it.each([
+    { name: "autant de places que de réservations", taken: 40, waitlist: 0 },
+    { name: "une salle complète, sans y toucher, malgré l'attente", taken: 40, waitlist: 3 },
+    { name: "une salle agrandie que personne n'attend", taken: 12, waitlist: 0 },
+  ])("accepte $name", async ({ taken, waitlist }) => {
+    occupancy(taken, waitlist);
+
+    await expect(save()).rejects.toThrow("redirect:");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { name: "moins de places que de réservations", taken: 41, waitlist: 0, error: /déjà réservées \(41\)/ },
+    { name: "des places ajoutées devant la liste d'attente", taken: 39, waitlist: 1, error: /rester à 39 : 1 membre en attente/ },
+  ])("refuse $name, sous le champ et avec la saisie", async ({ taken, waitlist, error }) => {
+    occupancy(taken, waitlist);
+
+    const state = await save({ title: "Nouveau titre" });
+
+    expect(state.fields?.capacity).toMatch(error);
+    expect(state.values?.title).toBe("Nouveau titre");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("ne modifie rien quand l'occupation est inconnue", async () => {
+    getSeatStats.mockReset().mockResolvedValue(new Map());
+
+    expect((await save()).error).toMatch(/inconnues/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

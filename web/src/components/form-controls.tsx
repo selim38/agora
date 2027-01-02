@@ -61,14 +61,20 @@ export function TextArea({ label, name, error, hint, ...area }: LabelProps & Tex
   );
 }
 
+type ThemePickerProps = LabelProps & {
+  selected?: string[];
+  /** Thèmes à proposer en plus : ceux d'un événement créé par l'API peuvent sortir de la liste. */
+  extra?: string[];
+};
+
 /** Thèmes à cocher : les intérêts d'un membre et les tags d'un événement viennent de la même liste. */
-export function ThemePicker({ label, name, error, hint, selected = [] }: LabelProps & { selected?: string[] }) {
+export function ThemePicker({ label, name, error, hint, selected = [], extra = [] }: ThemePickerProps) {
   return (
     <fieldset>
       <legend className="font-medium">{label}</legend>
       {hint && <p className="mt-1 text-sm text-brume">{hint}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
-        {INTERESTS.map((theme) => (
+        {[...new Set([...INTERESTS, ...extra])].map((theme) => (
           <label
             key={theme}
             className="cursor-pointer rounded-sm bg-salle px-3 py-1.5 text-sm ring-1 ring-ligne hover:ring-encre has-checked:bg-encre has-checked:text-salle has-checked:ring-encre has-focus-visible:outline-2 has-focus-visible:outline-outremer"

@@ -53,7 +53,8 @@ async function AdminEvents() {
             <th scope="col" className="py-2 pr-4 font-medium">Événement</th>
             <th scope="col" className="py-2 pr-4 font-medium">Ville</th>
             <th scope="col" className="py-2 pr-4 text-right font-medium">Places prises</th>
-            <th scope="col" className="py-2 text-right font-medium">En attente</th>
+            <th scope="col" className="py-2 pr-4 text-right font-medium">En attente</th>
+            <th scope="col" className="py-2"><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -76,7 +77,16 @@ async function AdminEvents() {
                 <td className="chiffres py-3 pr-4 text-right">
                   {s ? s.taken : "?"} / {event.capacity}
                 </td>
-                <td className="chiffres py-3 text-right">{s ? s.waitlist : "?"}</td>
+                <td className="chiffres py-3 pr-4 text-right">{s ? s.waitlist : "?"}</td>
+                <td className="py-3 text-right">
+                  <Link
+                    href={`/admin/evenements/${event.id}`}
+                    aria-label={`Modifier ${event.title}`}
+                    className="font-medium underline underline-offset-4"
+                  >
+                    Modifier
+                  </Link>
+                </td>
               </tr>
             );
           })}

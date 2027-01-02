@@ -99,14 +99,14 @@ export type EventInput = {
 };
 
 /**
- * Crée un événement avec la clé d'administration de web. Le service events ne sait pas qui la présente :
+ * Écrit dans l'agenda avec la clé d'administration de web. Le service events ne sait pas qui la présente :
  * c'est à l'appelant de vérifier d'abord le rôle du membre (requireAdmin).
  */
-export async function createEvent(input: EventInput): Promise<Result<AgoraEvent>> {
+async function writeEvent(method: "POST" | "PUT", path: string, input: EventInput): Promise<Result<AgoraEvent>> {
   let res: Response;
   try {
-    res = await fetch(`${EVENTS_API_URL}/events`, {
-      method: "POST",
+    res = await fetch(`${EVENTS_API_URL}${path}`, {
+      method,
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
@@ -116,7 +116,7 @@ export async function createEvent(input: EventInput): Promise<Result<AgoraEvent>
       signal: AbortSignal.timeout(5000),
     });
   } catch {
-    // Après un délai dépassé, l'événement a pu être créé quand même : réessayer sans regarder ferait un doublon.
+    // Après un délai dépassé, l'écriture a pu aboutir quand même : recréer sans regarder ferait un doublon.
     return {
       ok: false,
       status: 503,
@@ -127,7 +127,7 @@ export async function createEvent(input: EventInput): Promise<Result<AgoraEvent>
   const payload = await res.json().catch(() => null);
   if (res.ok) return { ok: true, data: payload as AgoraEvent };
   if (res.status === 401) {
-    console.error("création d'événement : clé refusée par events, vérifier ADMIN_API_KEY");
+    console.error("écriture dans l'agenda : clé refusée par events, vérifier ADMIN_API_KEY");
     return {
       ok: false,
       status: 401,
@@ -136,6 +136,12 @@ export async function createEvent(input: EventInput): Promise<Result<AgoraEvent>
   }
   return { ok: false, status: res.status, error: payload?.error ?? "Une erreur est survenue.", fields: payload?.fields };
 }
+
+export const createEvent = (input: EventInput) => writeEvent("POST", "/events", input);
+
+/** Remplace tous les champs d'un événement. */
+export const updateEvent = (id: string, input: EventInput) =>
+  writeEvent("PUT", `/events/${encodeURIComponent(id)}`, input);
 
 /** Liste des tags présents, triés alphabétiquement. */
 export function collectTags(events: AgoraEvent[]): string[] {

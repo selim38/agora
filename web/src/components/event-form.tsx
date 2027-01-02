@@ -1,15 +1,23 @@
 "use client";
 
 import { useActionState } from "react";
-import { createEventAction, type FormState } from "@/app/actions";
+import type { FormState } from "@/app/actions";
 import { Field, FormError, SubmitButton, TextArea, ThemePicker } from "./form-controls";
 
-export function EventForm() {
-  const [state, action, pending] = useActionState<FormState, FormData>(createEventAction, {});
+type EventFormProps = {
+  save: (prev: FormState, formData: FormData) => Promise<FormState>;
+  submitLabel: string;
+  /** L'événement à modifier, tel que ses champs l'affichent. Absent à la création. */
+  event?: { id: string; values: Record<string, string>; themes: string[] };
+};
+
+export function EventForm({ save, submitLabel, event }: EventFormProps) {
+  const [state, action, pending] = useActionState<FormState, FormData>(save, {});
   const f = state.fields ?? {};
-  const v = state.values ?? {};
+  const v = state.values ?? event?.values ?? {};
   return (
     <form action={action} className="max-w-2xl space-y-5" noValidate>
+      {event && <input type="hidden" name="eventId" value={event.id} />}
       <FormError message={state.error} />
       <Field label="Titre" name="title" required maxLength={120} defaultValue={v.title} error={f.title} />
       <TextArea label="Description (facultatif)" name="description" rows={6} defaultValue={v.description} error={f.description} />
@@ -40,10 +48,11 @@ export function EventForm() {
         label="Thèmes"
         name="tags"
         hint="L'agenda se filtre par thème, et les suggestions faites aux membres s'appuient dessus."
-        selected={state.themes}
+        selected={state.themes ?? event?.themes}
+        extra={event?.themes}
         error={f.tags}
       />
-      <SubmitButton pending={pending}>Créer l&apos;événement</SubmitButton>
+      <SubmitButton pending={pending}>{submitLabel}</SubmitButton>
     </form>
   );
 }

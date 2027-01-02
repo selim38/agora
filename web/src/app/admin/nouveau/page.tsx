@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { createEventAction } from "@/app/actions";
 import { Bandeau, Contenu } from "@/components/bandeau";
 import { EventForm } from "@/components/event-form";
 import { requireAdmin } from "@/lib/admin";
@@ -32,5 +33,5 @@ export default function NewEventPage() {
 
 async function AdminEventForm() {
   await requireAdmin();
-  return <EventForm />;
+  return <EventForm save={createEventAction} submitLabel="Créer l'événement" />;
 }
